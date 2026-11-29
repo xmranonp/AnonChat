@@ -10,5 +10,5 @@
 #
 # Format: <sha256 of the anon binary>  <platform>  <anon version>
 
-0e8304df465cc89012b4b1dd49dbab39428425454fe2a69abcd780dbc57cfc2c  linux-x64  anon v0.4.10.4-beta
-b528bd496713996b277a4b903a6c4fba14abb486f2f0827459cab6cce79be866  win-x64  anon v0.4.10.4.beta
+8c0ee93812f1dcbb8f75fa9bdaed76172dd554f78f13d6e3e7395ab8a3ce3a89  linux-x64  anon v0.4.11.0-beta.1
+e350f4a47203c5f3a4817d5f41309b19453655edc02fe8f9149e2d4e3691ae38  win-x64  anon v0.4.11.0-beta.1

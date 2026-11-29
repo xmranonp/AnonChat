@@ -7,7 +7,7 @@ The installer is self-contained: it carries its own Node and `anon`, so end user
 ## What you need
 
 - **Node.js 22.12 or newer** (`node --version`). On Ubuntu, take Node 22 from NodeSource, not apt's older one.
-- The **`anon` binary** for the target OS (Anyone Protocol, v0.4.10.4-beta). On Windows also `anon.exe`'s companion files (`geoip`, `geoip6`) if your build ships them. On macOS it must be self-contained: the prepare script warns if it links to Homebrew libraries.
+- The **`anon` binary** for the target OS (Anyone Protocol, v0.4.11.0-beta.1). On Windows also `anon.exe`'s companion files (`geoip`, `geoip6`) if your build ships them. On macOS it must be self-contained: the prepare script warns if it links to Homebrew libraries.
 - The source (`git clone` or the project archive), checked out at the release tag.
 - Extra tools: Arch needs `fakeroot base-devel libxcrypt-compat` (without `libxcrypt-compat` the build fails with "libcrypt.so.1: cannot open shared object file"); Fedora needs `rpm-build libxcrypt-compat` (openSUSE: `rpm-build libcrypt1`); macOS needs Xcode command-line tools (`xcode-select --install`).
 
