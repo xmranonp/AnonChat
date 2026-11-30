@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createECDH } from 'node:crypto';
 import { startSocks } from './swarm-socks.mjs';
 
 const APP = process.argv[2] || join(fileURLToPath(new URL('.', import.meta.url)), '..');
@@ -186,6 +186,23 @@ try {
       const r2 = Own.create({ dataDir: mkdtempSync(join(tmpdir(), 'swarm-c3c-')), clientFor: fUp.client, contacts: () => [ANA] });
       r2.restore(bk2); r2.start(); await sleep(100); await r2.sync(); await sleep(100); r2.stop();
       ok('a switch still pending when the backup was made finishes after the restore: the old peer drains', bk2.peers.some((p) => p.replaces === PEERS[0]) && r2.list().find((p) => p.address === PEERS[0])?.state === 'draining' && r2.list().find((p) => p.address === PEERS[4])?.state === 'active', JSON.stringify(r2.list().map((p) => [p.address[0], p.state]))); }
+    // about 1 key in 256 has a private key starting with a zero byte, which Node drops: such keys are kept at 32 bytes, and a backup made
+    // before that fix (a 43-character key written as 42) still restores
+    { const H = require(join(APP, 'lib/swarm/hpke.js'));
+      let short = 0; for (let i = 0; i < 3000; i++) if (H.generateKeyPair().sk.length !== 32) short++;
+      ok('new mailbox keys are always 32 bytes', short === 0, short);
+      const f = fake(); const o = Own.create({ dataDir: mkdtempSync(join(tmpdir(), 'swarm-c4-')), clientFor: f.client, contacts: () => [ANA] });
+      await o.join(PEERS[0], inv());
+      const bk = JSON.parse(JSON.stringify(o.backup()));
+      let e; do { e = createECDH('prime256v1'); e.generateKeys(); } while (e.getPrivateKey().length === 32);
+      const pk = e.getPublicKey(null, 'uncompressed');
+      bk.peers[0].key = { kid: S.kidOf(PEERS[0], pk), pk: S.b64u(pk), sk: S.b64u(e.getPrivateKey()) };
+      const r = Own.create({ dataDir: mkdtempSync(join(tmpdir(), 'swarm-c4r-')), clientFor: f.client, contacts: () => [ANA] });
+      r.restore(bk);
+      const kept = r.backup().peers.find((p) => p.address === PEERS[0]);
+      ok('a backup holding a key saved one byte short (before the fix): the peer is restored, its key whole', r.list().length === 1 && kept && kept.key.sk.length === 43
+        && H.publicKeyOf(r.secretKey(PEERS[0], S.kidOf(PEERS[0], pk)).sk).equals(pk), JSON.stringify(r.list().map((p) => p.state)));
+    }
     // M4: a cancelled join no longer blocks joining that peer again
     { const f = fake({ joinDown: true }); const o = Own.create({ dataDir: mkdtempSync(join(tmpdir(), 'swarm-c4-')), clientFor: (a) => f.client(a), contacts: () => [ANA] });
       await o.join(PEERS[0], inv()).catch(() => {}); await o.leave(PEERS[0]);
