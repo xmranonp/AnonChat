@@ -15,7 +15,7 @@ try:
         c = b.new_context(viewport={'width': 1180, 'height': 820}, permissions=['clipboard-read', 'clipboard-write'])
         pg = H.prep(c, net, 'ana'); H.login(pg)
         pg.click('#settings-btn'); pg.wait_for_selector('#report-link', timeout=10000)
-        H.check('Settings has "Report an issue" next to "About"', pg.evaluate("""(() => { const a = [...document.querySelectorAll('.about-link')].map(x => x.textContent); return a.includes('About') && a.includes('Report an issue'); })()"""))
+        H.check('Settings has "Report an issue" next to "About"', pg.evaluate("""(() => { const a = [...document.querySelectorAll('.set-foot-btn')].map(x => x.textContent.replace(/^[ⓘ⚑]/, '')); return a.includes('About') && a.includes('Report an issue'); })()"""))
         pg.click('#report-link'); pg.wait_for_selector('#report-overlay .about-dialog', timeout=5000)
         H.check('it opens its own window, titled "Report an issue"', pg.text_content('#report-title') == 'Report an issue')
         H.check('…with the address to write to', 'xmranonp@tuta.io' in pg.text_content('#report-overlay'))

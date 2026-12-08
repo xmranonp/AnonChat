@@ -40,7 +40,7 @@ try {
   const bin = mkdtempSync(join(tmpdir(), 'bin-')); const anon = join(bin, process.platform === 'win32' ? 'anon.exe' : 'anon');
   writeFileSync(anon, ''); writeFileSync(join(bin, 'geoip'), ''); writeFileSync(join(bin, 'geoip6'), '');
   const src = readFileSync(join(APP, 'start.js'), 'utf8');
-  const i = src.indexOf('  const geoLines = [];'), j = src.indexOf('  fs.writeFileSync(ANONRC', i);
+  const i = src.indexOf('  const geoLines = [];'), j = src.indexOf('  const anonrcBase = ', i);
   const lines = new Function('path', 'fs', 'ANON_BIN', src.slice(i, j) + '\nreturn geoLines;')(await import('node:path'), await import('node:fs'), anon);
   ok('anonrc names the geoip and geoip6 files that come with the anon binary', lines.length === 2 && lines[0] === 'GeoIPFile ' + join(bin, 'geoip') && lines[1] === 'GeoIPv6File ' + join(bin, 'geoip6'), JSON.stringify(lines));
   const none = new Function('path', 'fs', 'ANON_BIN', src.slice(i, j) + '\nreturn geoLines;')(await import('node:path'), await import('node:fs'), 'anon');

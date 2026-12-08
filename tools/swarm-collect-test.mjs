@@ -101,9 +101,15 @@ try {
   console.log('3. Contacts and keys');
   contacts = [ANA, CLEO]; await own.sync();
   const dc = own.detailsFor(CLEO);
-  ok('a new contact gets a token, and the details change (seq up)', dc && dc.peers.length === 1 && dc.seq > d.seq);
-  ok('Ana is due the new seq only if she was told the old one… (capable contacts are re-sent on any change)', own.capable(ANA) === true);
-  own.sent(ANA, dc.seq);
+  ok('a new contact gets a token and details naming the peer, at the same seq (never told one, so nothing to outdo)', dc && dc.peers.length === 1 && dc.seq === d.seq);
+  ok('…so Ana, who has that seq, isn\'t sent her details again for someone else\'s token', own.capable(ANA) === false && !own.due().includes(ANA));
+  // a contact already told the current seq (details sent before her token was there): seq goes up so she gets the peer
+  contacts = [ANA]; await own.sync();
+  own.sent(CLEO, own.seq());
+  contacts = [ANA, CLEO]; await own.sync();
+  ok('…but a contact already told the current seq gets a higher one, naming the peer', own.seq() > d.seq && own.detailsFor(CLEO).peers.length === 1 && own.capable(CLEO) === true, JSON.stringify({ s: own.seq(), d: d.seq, p: own.detailsFor(CLEO)?.peers.length }));
+  const dc2 = own.detailsFor(CLEO);
+  own.sent(ANA, dc2.seq); own.sent(CLEO, dc2.seq);
   const before = own.detailsFor(ANA);
   await own.rotate();
   const after = own.detailsFor(ANA);
@@ -162,6 +168,50 @@ try {
   ok('a contact added while the peer is down: no token there yet, so not in their details', (own3.detailsFor(CLEO)?.peers || []).length === 0);
   down = false; await own3.sync();
   ok('…registered when the peer answers again (the minute\'s retry)', own3.detailsFor(CLEO)?.peers.length === 1);
+
+  console.log('3d. The second audit\'s findings');
+  {
+    // H1: big drops listed together; the peer answers a fetch by id with at most about 9 MiB (more: true)
+    let list = [ANA];
+    const ownB = Own.create({ dataDir: mkdtempSync(join(tmpdir(), 'swarm-big-')), clientFor, contacts: () => list });
+    await ownB.join(PA, (await h.store.createInvite({})).invite);
+    const tookB = []; let ans = 'stored';
+    const colB = Collect.create({ own: ownB, clientFor, accept: async (env) => { tookB.push(env.n); return ans; }, timing: { laterMs: 200, retry: [50, 100] } });
+    const db = ownB.detailsFor(ANA), pb = db.peers[0];
+    const bigDrop = (n) => { const env = { from: ANA, dh: 'x', pn: 0, n, ct: 'Q'.repeat(3_500_000) + n, stamp: 's' };
+      const { body } = S.sealDrop({ env, peerAddress: PA, pk: S.fromB64u(pb.pk), expiry: S.expiryAfter(3600) });
+      return sender.drop({ token: pb.token, kid: pb.kid, expiry: S.expiryAfter(3600), body }); };
+    colB.start(); await sleep(800);
+    await Promise.all([bigDrop(1), bigDrop(2), bigDrop(3), bigDrop(4)]);
+    const allCollected = async () => (await sender.status([pb.token], {})).drops.every((x) => x.state === 'collected');
+    ok('four ~3.5 MB photos dropped at once (more than one answer holds): all four taken and acked', await until(allCollected, 20000) && [1, 2, 3, 4].every((n) => tookB.includes(n)), JSON.stringify(tookB));
+    colB.stop();
+    // M1: details handed out before the new contact's token was registered (so without the peer), marked sent afterwards
+    ownB.sent(ANA, ownB.seq());
+    list = [ANA, BOB]; ownB.capable(BOB);
+    const early = ownB.detailsFor(BOB);
+    await ownB.sync();
+    ownB.sent(BOB, early.seq);
+    ok('details handed out before her token was registered: seq goes up and she is due the peer', early.peers.length === 0 && ownB.seq() > early.seq && ownB.due().includes(BOB) && ownB.detailsFor(BOB).peers.length === 1);
+    // M2: removed and added back; her side still holds our old details
+    await sleep(5);
+    const bobSide = Contacts.create({ dataDir: mkdtempSync(join(tmpdir(), 'swarm-bobside-')) });
+    const before2 = ownB.detailsFor(BOB); bobSide.setDetails(CLEO, before2); ownB.sent(BOB, before2.seq);
+    list = [ANA]; await ownB.forget(BOB);
+    list = [ANA, BOB]; await ownB.sync(); ownB.capable(BOB);
+    const again = ownB.detailsFor(BOB);
+    ok('removed and added back: a new token at a higher seq, which her side takes', again.peers[0].token !== before2.peers[0].token && again.seq > before2.seq && bobSide.setDetails(CLEO, again) === 'updated');
+    // M4: a peer answering at once, again and again, with a copy we already have (under a new id each time): not news, so it pauses
+    const dm = own.detailsFor(ANA), pm = dm.peers[0], expM = S.expiryAfter(3600);
+    const sealedM = S.sealDrop({ env: { from: ANA, dh: 'x', pn: 0, n: 99, ct: 'copy', stamp: 's' }, peerAddress: PA, pk: S.fromB64u(pm.pk), expiry: expM }).body;
+    let waitsM = 0;
+    const realM = clientFor(PA);
+    const copyPeer = new Proxy(realM, { get: (t, k) => (k === 'wait' ? async () => { waitsM++; return { drops: [{ id: 'c' + String(waitsM).padStart(31, '0'), kid: pm.kid, expiry: expM, size: sealedM.length, receivedAt: Date.now(), inline: true, body: sealedM }], more: false, cursor: '0', prevCollectAt: 0 }; }
+      : k === 'ack' ? async () => ({}) : t[k]) });
+    const cM = Collect.create({ own, clientFor: () => copyPeer, accept: async () => 'seen', timing: { quickPauseMs: 100 } });
+    cM.start(); await sleep(1000); cM.stop();
+    ok('a peer answering at once with copies we already have, again and again: a few requests, not a flood', waitsM > 0 && waitsM < 10, waitsM);
+  }
 
   console.log('3c. Backup and restore');
   const bk = own.backup();

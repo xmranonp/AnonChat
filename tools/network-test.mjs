@@ -106,6 +106,41 @@ function makeService({ ready = true, boot = true, pct, ctrlReply = '250 OK\r\n25
   eq('flagged no_exits', gone.svc.state.error, 'no_exits');
 }
 
+// Exit regions (lib/regions.js): a region is every exit of its countries that are offered on their own (3 or more, never RU or RS)
+{
+  const regions = require('../lib/regions.js');
+  const all = new Set(); let dup = '';
+  for (const r of regions.REGIONS) for (const c of r.countries) { if (all.has(c)) dup = c; all.add(c); }
+  eq('regions: in their order, no country in two', [regions.REGIONS.map((r) => r.code), dup], [['R-EU', 'R-NA', 'R-APAC', 'R-AFRICA'], '']);
+  eq('geographic: Turkey, Cyprus, the UK, Switzerland and Norway are in Europe; Israel in Asia-Pacific; Egypt in Africa',
+    ['TR', 'CY', 'GB', 'CH', 'NO'].every((c) => regions.regionOf('R-EU').countries.has(c)) && regions.regionOf('R-APAC').countries.has('IL') && regions.regionOf('R-AFRICA').countries.has('EG'), true);
+  eq('a region code is never a country code (NA is Namibia, in Africa)', [regions.isRegion('NA'), regions.regionOf('R-AFRICA').countries.has('NA')], [false, true]);
+  eq('RU and RS are in no region', regions.REGIONS.some((r) => r.countries.has('RU') || r.countries.has('RS')), false);
+  const { svc, sent, stored } = makeService();
+  eq('regions(): only regions with an offered country, the exits of those countries (FR has 2, RU and RS never)', (await svc.countries()).regions, [{ code: 'R-EU', count: 7, countries: 2 }]);
+  eq('select Europe', await svc.select('r-eu'), { ok: true, count: 7 });
+  eq('…its exits: DE and CH, nothing from FR, RU or RS', sent.find((c) => c.startsWith('SETCONF')), `SETCONF ExitNodes=$${[3, 4, 5, 13, 1, 2, 12].map(fp).join(',$')} StrictNodes=1`);
+  eq('…saved', stored().exitCountry, 'R-EU');
+  await rejects('a region with no offered country is not selectable', () => svc.select('R-NA'), 'unknown_country');
+  await rejects('an unknown region', () => svc.select('R-XX'), 'unknown_country');
+  eq('…the choice before it kept', stored().exitCountry, 'R-EU');
+  const re = makeService({ initial: { exitCountry: 'R-EU' } });
+  await re.svc.reapply();
+  eq('reapply a saved region', [re.sent.find((c) => c.startsWith('SETCONF')), re.svc.state.count], [`SETCONF ExitNodes=$${[3, 4, 5, 13, 1, 2, 12].map(fp).join(',$')} StrictNodes=1`, 7]);
+  const none = makeService({ initial: { exitCountry: 'R-AFRICA' } });
+  await none.svc.reapply();
+  eq('a saved region with no offered country left fails closed', [none.sent.find((c) => c.startsWith('SETCONF')), none.svc.state.error], [`SETCONF ExitNodes=$${ep.NO_RELAY} StrictNodes=1`, 'no_exits']);
+  eq('saved prefs keep a region', prefs.sanitize({ exitCountry: 'r-apac' }).exitCountry, 'R-APAC');
+  eq('…and an unknown region-shaped one too (it then fails closed)', prefs.sanitize({ exitCountry: 'R-LATAM' }).exitCountry, 'R-LATAM');
+  eq('…but nothing else', prefs.sanitize({ exitCountry: 'R-' }).exitCountry, null);
+  const unk = makeService({ initial: { exitCountry: 'R-LATAM' } });
+  await unk.svc.reapply();
+  eq('a saved region this version doesn\'t know fails closed', [unk.sent.find((c) => c.startsWith('SETCONF')), unk.svc.state.error], [`SETCONF ExitNodes=$${ep.NO_RELAY} StrictNodes=1`, 'no_exits']);
+  // a big region: hundreds of exits in one SETCONF line (anon's control-port limit is far above it)
+  const big = ep.confCommand('R-EU', Array.from({ length: 1500 }, (_, i) => fp(1000 + i)));
+  eq('1,500 exits: one SETCONF line of about 63 KB', [big.split('\n').length, big.length < 70000, big.endsWith(' StrictNodes=1')], [1, true, true]);
+}
+
 {
   const offeredFn = (cc) => cc !== 'EU' && !ep.EXCLUDED_COUNTRIES.has(cc);
   const d = ep.describeRelays(routers, lookup, offeredFn, 3);
@@ -197,12 +232,16 @@ eq('parse bootstrap garbage', ep.parseBootstrap('515 Authentication failed'), nu
 }
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'netprefs-'));
-eq('defaults', prefs.load(tmp), { exitCountry: null, dynamicPort: true });
+eq('defaults', prefs.load(tmp), { exitCountry: null, dynamicPort: true, isolateSites: false });
 prefs.save(tmp, { exitCountry: 'ch', dynamicPort: false });
-eq('round trip', prefs.load(tmp), { exitCountry: 'CH', dynamicPort: false });
-eq('garbage sanitized', prefs.sanitize({ exitCountry: 'Switzerland', dynamicPort: 'yes' }), { exitCountry: null, dynamicPort: true });
+eq('round trip', prefs.load(tmp), { exitCountry: 'CH', dynamicPort: false, isolateSites: false });
+eq('garbage sanitized', prefs.sanitize({ exitCountry: 'Switzerland', dynamicPort: 'yes', isolateSites: 'yes' }), { exitCountry: null, dynamicPort: true, isolateSites: false });
+prefs.save(tmp, { ...prefs.load(tmp), isolateSites: true });
+eq('separate circuit per site: saved', prefs.load(tmp).isolateSites, true);
+prefs.save(tmp, { ...prefs.load(tmp), exitCountry: 'r-eu' });
+eq('…kept when the exit country is saved', [prefs.load(tmp).isolateSites, prefs.load(tmp).exitCountry, prefs.load(tmp).dynamicPort], [true, 'R-EU', false]);
 fs.writeFileSync(path.join(tmp, 'network.json'), '{ not json');
-eq('corrupt file -> defaults', prefs.load(tmp), { exitCountry: null, dynamicPort: true });
+eq('corrupt file -> defaults', prefs.load(tmp), { exitCountry: null, dynamicPort: true, isolateSites: false });
 fs.rmSync(tmp, { recursive: true, force: true });
 
 const hold = (port) => new Promise((res) => { const s = net.createServer(); s.listen(port, '127.0.0.1', () => res(s)); });

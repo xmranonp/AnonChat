@@ -44,13 +44,13 @@ const J = async (n, p, m, b) => (await ui(n, p, m, b)).json();
 const msg = (n) => ({ dh: 'x', pn: 0, n, ct: randomBytes(64).toString('base64') });
 try {
   nodes.ana = start('ana', ANA, BOB, 6861);
-  nodes.bob = start('bob', BOB, ANA, 6871, { ANONCHAT_SWARM_TEST: '1' });
+  nodes.bob = start('bob', BOB, ANA, 6871, {});
   for (const n of ['ana', 'bob']) for (let i = 0; i < 200; i++) { try { if ((await ui(n, '/api/swarm/own')).status === 200) break; } catch {} await sleep(150); }
   ok('both windows hand over the stamp key for the other', (await ui('ana', '/api/stamp-keys', 'POST', { keys: [{ address: BOB, key: STAMP }] })).status === 200
     && (await ui('bob', '/api/stamp-keys', 'POST', { keys: [{ address: ANA, key: STAMP }] })).status === 200);
 
   console.log('1. Bob joins his peer');
-  ok('Ana\'s build doesn\'t offer joining', (await J('ana', '/api/swarm/own')).joinAllowed === false && (await ui('ana', '/api/swarm/join', 'POST', { address: PA, invite: '0'.repeat(32) })).status === 403);
+  ok('every build offers joining (1.1.1), with no test switch', (await J('ana', '/api/swarm/own')).joinAllowed === true && (await ui('ana', '/api/swarm/join', 'POST', { address: PA, invite: '0'.repeat(32) })).status !== 403);
   const bad = await J('bob', '/api/swarm/join', 'POST', { address: PA, invite: '1'.repeat(32) });
   ok('an unknown invite: refused with a reason the window can show', bad.error === 'invite-unknown', JSON.stringify(bad));
   const inv = await h.store.createInvite({});
@@ -122,7 +122,7 @@ try {
   const m7 = msg(7);
   const r7 = await J('ana', '/api/send', 'POST', { toAddress: BOB, envelope: m7, msgId: 'm7', route: 'swarm-ok', class: 'text' });
   ok('while Bob moves, Ana\'s message waits in his mailbox', !!(await until(async () => (await J('ana', '/api/swarm/states')).states.find((x) => x.id === r7.queueId && x.shown === 'mailbox'))));
-  nodes.bob = start('bob2', BOB, ANA, 6881, { ANONCHAT_SWARM_TEST: '1' }, { noContacts: true });
+  nodes.bob = start('bob2', BOB, ANA, 6881, {}, { noContacts: true });
   for (let i = 0; i < 200; i++) { try { if ((await ui('bob', '/api/swarm/own')).status === 200) break; } catch {} await sleep(150); }
   const hs = { secret: Buffer.concat([Buffer.from('== ed25519v1-secret: type0 ==\0\0\0'), randomBytes(64)]).toString('base64'),
     public: Buffer.concat([Buffer.from('== ed25519v1-public: type0 ==\0\0\0'), randomBytes(32)]).toString('base64'), hostname: BOB };
@@ -130,7 +130,7 @@ try {
   ok('the restore puts his mailbox back', rs.ok && rs.mailboxes === 1, JSON.stringify(rs));
   // the app restarts after a restore
   nodes.bob.p.kill(); await sleep(500);
-  nodes.bob = start('bob2', BOB, ANA, 6881, { ANONCHAT_SWARM_TEST: '1' }, { dir: nodes.bob.dir });
+  nodes.bob = start('bob2', BOB, ANA, 6881, {}, { dir: nodes.bob.dir });
   for (let i = 0; i < 200; i++) { try { if ((await ui('bob', '/api/swarm/own')).status === 200) break; } catch {} await sleep(150); }
   await ui('bob', '/api/stamp-keys', 'POST', { keys: [{ address: ANA, key: STAMP }] });
   ok('after the restart Bob\'s new computer collects what waited', !!(await until(async () => (await J('bob', '/api/messages')).find((e) => e.ct === m7.ct && e.src === 'mailbox'), 30000)));

@@ -264,7 +264,9 @@ if (PEER && existsSync(join(PEER, 'test/helpers.mjs'))) {
     await lp;
     const wf = await c.wait(o2, { cursor: page2.cursor, acks: ids.map((id) => ({ id, result: 'stored' })) });
     ok('wait carries acks: afterwards every drop reads "collected"', wf.drops.length === 0 && (await c.status([token2], { ids: ids.slice(0, 12) })).drops.every((x) => x.state === 'collected'));
-    const users = new Set(socks2.seen.map((x) => x.user.replace(/-[0-9a-f]{8}$/, '')));
+    const users = new Set(socks2.seen.map((x) => x.user.replace(/(-[0-9a-f]{8})+$/, '')));
+    const dropRoutes = new Set(socks2.seen.filter((x) => /^swarm-drop-/.test(x.user)).map((x) => x.user));
+    ok('drops to different recipients\' tokens never share a route (1.1.1)', dropRoutes.size >= 2, [...dropRoutes].join(','));
     ok('the purposes used their own routes', ['swarm-owner', 'swarm-drop', 'swarm-wait', 'swarm-status'].every((u) => users.has(u)), [...users].join(','));
     ok('and no request went out without isolation', socks2.seen.every((x) => x.user && x.pass));
   } finally { c.close(); socks2.close(); await h.stop(); }

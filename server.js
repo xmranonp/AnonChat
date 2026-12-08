@@ -589,26 +589,30 @@ pub.post('/api/inbox', (req, res) => {
 
 // A message collected from one of our mailbox peers (lib/swarm/collect.js): the same checks as /api/inbox, without the rate limits and
 // proof of work (the peer took it under the sender's token, and only contacts have one). Returns the ack (design section 10):
-//   'stored'    stored, or a copy we already have
-//   'discarded' blocked, invalid, not from a contact, bad stamp, a handshake with the wrong identity key (the sender then sends directly)
+//   'stored'    stored
+//   'seen'      a copy we already have, or from a blocked contact (dropped without a trace): acked as stored, but not new
+//   'discarded' invalid, not from a contact, bad stamp, a handshake with the wrong identity key (the sender then sends directly)
 //   'later'     no stamp key yet, the inbox full: not acked, tried again later
 // A collected message doesn't mark the sender online; one that reached the peer less than a minute ago triggers one online check.
 function acceptMailboxEnvelope(env, { writtenAt } = {}) {
   if (!env || typeof env !== 'object' || !validEnvelope(env)) return 'discarded';
   const from = cleanAddr(env.from);
   if (!isValidAddr(from) || from === myAddress()) return 'discarded';
-  if (store.hasSeenEnvelope(from, env.ct)) return 'stored';
+  if (store.hasSeenEnvelope(from, env.ct)) return 'seen';
   const contact = store.getContacts().find((c) => c.address === from);
-  if (!contact || store.isBlocked(from)) return 'discarded';
+  if (!contact) return 'discarded';
   const mkey = store.stampKey(from);
   if (!mkey) { askWindowForKey(from); return 'later'; }
   if (!stamp.check(mkey, env, from, myAddress())) return 'discarded';
   if (env.x3dh && contact.ecdhPub && env.x3dh.ik !== contact.ecdhPub) { store.incrementBlocked(); return 'discarded'; }
+  // blocked: checked only once the stamp proves the sender (so another contact can't probe whom we blocked), then taken and dropped
+  // without a trace, as on the direct path, so neither the peer nor the sender learns of the block
+  if (store.isBlocked(from)) return 'seen';
   const size = Buffer.byteLength(env.ct) + Buffer.byteLength(env.dh) + 256;
   const exempt = new Set(store.getContacts().map((c) => c.address)); for (const a of store.groupMemberSet()) exempt.add(a);
   const u = store.inboxUsage(exempt, from, {});
   if (u.totalCount >= LIMITS.totalCount || u.totalBytes + size > LIMITS.totalBytes || u.fromBytes + size > LIMITS.contactBytes) return 'later';
-  if (store.seenEnvelope(from, env.ct)) return 'stored';
+  if (store.seenEnvelope(from, env.ct)) return 'seen';
   const at = Number.isFinite(writtenAt) && writtenAt > 0 && writtenAt <= Date.now() + 60000 ? Math.min(writtenAt, Date.now()) : Date.now();
   const stored = store.addToInbox({
     id: crypto.randomUUID(), from, dh: env.dh, pn: Number.isInteger(env.pn) ? env.pn : 0, n: env.n, ct: env.ct,
@@ -693,7 +697,7 @@ ui.use(express.static(path.join(__dirname, 'public'), {
   etag: false,
   lastModified: false,
   setHeaders: (res, file) => {
-    if (/[\\/](emoji|flags)[\\/]/.test(file)) {          // never change within a release: keep them, so the picker opens instantly after the first time
+    if (/[\\/](emoji|flags|regions)[\\/]/.test(file)) {          // never change within a release: keep them, so the picker opens instantly after the first time
       res.set('Cache-Control', 'public, max-age=86400'); res.removeHeader('Pragma'); res.removeHeader('Expires'); return;
     }
     res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
@@ -798,7 +802,11 @@ ui.post('/api/circuit/renew', async (_req, res) => {
 ui.get('/api/circuits', async (_req, res) => {
   try {
     const list = await circuits.getCircuitsShared();
-    res.json({ circuits: list, callTo: callBridge.dialing() });
+    let mailboxPeers = {};
+    try { if (swarm) mailboxPeers = swarm.peerOwners(); } catch {}
+    // each relay's country (Relay details), from the offline database; copies, so the shared list isn't changed
+    const withCc = list.map((c) => ({ ...c, relays: (c.relays || []).map((r) => ({ ...r, country: relaygeo.quickCountry(r.ip) })) }));
+    res.json({ circuits: withCc, callTo: callBridge.dialing(), mailboxPeers });
   } catch (e) {
     res.status(503).json({ error: e.message });
   }
@@ -892,6 +900,40 @@ const exitSvc = exitpolicy.createExitService({
 })();
 
 // Re-apply a saved exit choice once anon, the relay list and the country database are ready; refresh every 15 minutes.
+// Routing rules (Proxy tab): chosen sites through their own exit country or region (lib/routing.js)
+const routing = require('./lib/routing').create({
+  store, exits: exitSvc, ctrl: ctrlCmd, log: (m) => console.log(m),
+  routerName: async (fp) => { const r = (await circuits.getRouterList()).find((x) => x.fingerprint === fp); return r ? r.nickname : null; },
+  // start.js keeps the mappings (in memory only) and writes them into anon's settings file just before anon starts again
+  onMap: (pairs) => { try { process.send && process.send({ type: 'routing-map', pairs }); } catch {} },
+});
+// Applied as soon as anon's control port answers (MapAddress needs no network: a rule whose relay isn't known yet fails until one is
+// picked), kept current every 5 minutes (a pinned relay that left is replaced), and sent again at once when start.js says anon started.
+let routingTimer = null, routingRun = 0;
+function keepRoutingApplied(retryMs = 1000, force = false) {
+  clearTimeout(routingTimer);
+  const run = ++routingRun;          // one loop only: a newer call takes over
+  const next = (fn, ms) => { if (run === routingRun) routingTimer = setTimeout(fn, ms); };
+  routing.apply(force).then(() => next(() => keepRoutingApplied(), 5 * 60 * 1000),
+    () => next(() => keepRoutingApplied(Math.min(retryMs * 2, 30000), force), retryMs));
+}
+process.on('message', (m) => { if (m && m.type === 'anon-started') { routing.reset(); keepRoutingApplied(500, true); } });
+const routingErr = (r, res) => res.status(r.error === 'not-found' ? 404 : 400).json(r);
+ui.get('/api/routing', (_req, res) => res.json(routing.list()));
+ui.post('/api/routing', express.json({ limit: '16kb', inflate: false }), async (req, res) => {
+  const r = await routing.add(req.body || {}); r.error ? routingErr(r, res) : res.json(r);
+});
+ui.put('/api/routing/:id', express.json({ limit: '16kb', inflate: false }), async (req, res) => {
+  const r = await routing.update(String(req.params.id), req.body || {}); r.error ? routingErr(r, res) : res.json(r);
+});
+ui.delete('/api/routing/:id', async (req, res) => {
+  const r = await routing.remove(String(req.params.id)); r.error ? routingErr(r, res) : res.json(r);
+});
+ui.post('/api/routing/:id/change-exit', async (req, res) => {
+  try { const r = await routing.changeExit(String(req.params.id)); r.error ? routingErr(r, res) : res.json(r); }
+  catch { res.status(503).json({ error: 'ctrl-failed' }); }
+});
+
 (function keepExitApplied(retryMs = 5000) {
   exitSvc.reapply()
     .then(() => setTimeout(() => keepExitApplied(5000), 15 * 60 * 1000))
@@ -900,7 +942,16 @@ const exitSvc = exitpolicy.createExitService({
 
 ui.get('/api/network', (_req, res) => {
   const p = netprefs.load(DATA_DIR);
-  res.json({ socksPort: SOCKS_PORT, dynamicPort: p.dynamicPort, exitCountry: p.exitCountry });
+  res.json({ socksPort: SOCKS_PORT, dynamicPort: p.dynamicPort, exitCountry: p.exitCountry, isolateSites: p.isolateSites,
+    // what the running network program was started with (start.js reads the preference at start)
+    isolateSitesNow: process.env.ANONCHAT_ISOLATE_SITES === '1' });
+});
+
+ui.post('/api/network/isolate-sites', express.json({ inflate: false }), (req, res) => {
+  const enabled = req.body && req.body.enabled;
+  if (typeof enabled !== 'boolean') return res.status(400).json({ error: 'invalid' });
+  const p = netprefs.save(DATA_DIR, { ...netprefs.load(DATA_DIR), isolateSites: enabled });
+  res.json({ ok: true, isolateSites: p.isolateSites, restartRequired: true });
 });
 
 ui.post('/api/network/dynamic-port', express.json({ inflate: false }), (req, res) => {
@@ -927,6 +978,9 @@ ui.post('/api/exit', express.json({ inflate: false }), async (req, res) => {
     res.status(status).json({ error: e.code || 'failed' });
   }
 });
+
+// The tray's state line (desktop app): is the network ready. Nothing else, and nothing that asks the network program.
+ui.get('/api/net/state', (_req, res) => res.json({ ready: !!isNetReady() }));
 
 ui.get('/api/hs/health', async (_req, res) => {
   try { res.json({ ...(await circuits.getServiceHealth(myAddress())), selfTest: selfTest.status(), network: netready.status() }); }
@@ -1435,7 +1489,7 @@ function initSwarm() {
     isContact: (a) => store.getContacts().some((c) => c.address === a),
     listContacts: () => store.getContacts().map((c) => c.address),
     accept: (env, o) => acceptMailboxEnvelope(env, o),
-    joinAllowed: process.env.ANONCHAT_SWARM_TEST === '1',          // joining a peer: test builds only, for now
+    joinAllowed: true,          // joining a mailbox peer: open to everyone from 1.1.1
     payloadFor: (qid) => { const i = outbox.get(qid); if (!i) return null; const from = myAddress(); return { ...restampQueued(i.envelope, from, i.toAddress), from }; },
     presence: {
       recent: (a, ms) => { const p = presence.get(a); return !!(p && p.online && Date.now() - (p.lastSeen || 0) < ms); },
@@ -1769,6 +1823,9 @@ quietErrors(pub);
     console.error('[store] no data key:', e.message);
     process.exit(3);
   }
+  // The routing rules' mappings for start.js, which waits for them (a few seconds at most) before it starts anon the first time.
+  try { const pairs = routing.pairs(); process.send && process.send({ type: 'routing-map', pairs: pairs || [], first: true }); } catch {}
+  keepRoutingApplied();
   await listenPublic();
   const h = store.checkAll();
   if (!h.ok) console.error('[store] saved data unreadable:', h.problems.map((p) => p.file + ' (' + p.reason + ')').join(', '));

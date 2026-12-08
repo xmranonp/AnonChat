@@ -220,6 +220,13 @@ console.log('5. Answers from a peer');
   await settle(5);
   const d = [...P1.drops.values()].find((x) => x.body && S.openDrop({ body: x.body, peerAddress: P1.address, sk: P1.keys.sk, pk: P1.keys.pk, expiry: x.expiry }).ct === r3.ct);
   ok('410 with time left on our clock: resealed once and accepted', !!d, P1.dropCalls);
+  // a peer whose clock is a month ahead: the reseal never goes past a week from our clock
+  fresh(); P1.script = ['expired410']; P1.offset = 30 * 86400e3;
+  const r3b = await sendMsg(BOB, 'text');
+  await settle(5);
+  const m3b = send._debug().msgs.find((m) => m.qid === r3b.qid), c3b = m3b && m3b.copies[P1.address];
+  ok('410 from a peer far ahead: the resealed expiry stays within a week of our clock', c3b && c3b.resealed && c3b.expiry <= clock.t / 1000 + 7 * 86400, JSON.stringify(c3b));
+  P1.offset = 0;
   // 429 busy: retried later, not given up
   fresh(); P1.script = [429]; P2.script = [429];
   const r4 = await sendMsg(BOB, 'text');

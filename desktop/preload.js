@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('electron', {
   verifyPassphrase: (pass) => ipcRenderer.invoke('verify_passphrase', pass),
   // The language chosen in the app, and the words for the dialogs the desktop app shows itself (opening a link outside the network).
   setLanguage: (lang, strings) => ipcRenderer.send('ui_language', { lang, strings }),
+  // The theme chosen in Settings (light or dark), kept so the splash shown before unlocking matches it.
+  setTheme: (theme) => ipcRenderer.send('ui_theme', theme),
   // A system notification ({ title, body, tag }); clicking it brings the window forward and reports the tag (the chat to open).
   notify: (n) => ipcRenderer.send('notify', n),
   // Takes a notice away (an incoming call that was answered, declined or missed).
@@ -26,5 +28,8 @@ contextBridge.exposeInMainWorld('electron', {
   eraseForRestore: (data, labels) => ipcRenderer.invoke('erase_for_restore', { data, labels }),
   pendingRestore: () => ipcRenderer.invoke('pending_restore'),
   relaunch: () => ipcRenderer.invoke('relaunch_app'),
+  // Settings → Startup and tray: { prefs: { openAtLogin, startMinimised, keepInTray, trayUnread }, platform }; set takes any of the four.
+  desktopPrefs: () => ipcRenderer.invoke('desktop_prefs'),
+  setDesktopPrefs: (change) => ipcRenderer.invoke('desktop_prefs_set', change),
   onNoticeClick: (cb) => { if (typeof cb === 'function') ipcRenderer.on('notice-click', (_e, tag) => cb(tag)); },
 });

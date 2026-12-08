@@ -47,7 +47,9 @@ components alongside this notice.
 ### Natural Earth — `lib/country-centroids.json`, `lib/country-names.json`
 - https://www.naturalearthdata.com
 - **Public Domain.** Country centroids/names derived from Natural Earth vector
-  data, used to place relay markers on the globe.
+  data, used to place relay markers on the globe. The exit regions' globes
+  (`public/regions/*.png`, drawn by `tools/make-region-globes.py`) come from the
+  same data.
 
 ### IPFire libloc location database (downloaded at runtime, not bundled)
 - https://location.ipfire.org
@@ -64,7 +66,7 @@ components alongside this notice.
 |---|---|---|
 | express | 4.22.3 | MIT |
 | axios | 1.21.0 | MIT |
-| ws | 8.22.1 | MIT |
+| ws | 8.23.1 | MIT |
 | socks-proxy-agent | 8.0.5 | MIT |
 
 (Transitive dependencies are resolved via the committed lockfiles; `path-to-regexp`
@@ -76,7 +78,7 @@ licenses.)
 
 | Tool | Version | License |
 |---|---|---|
-| Electron | 45.5.0 | MIT |
+| Electron | 45.6.1 | MIT |
 | electron-builder | ^26.15.4 | MIT |
 
 ---

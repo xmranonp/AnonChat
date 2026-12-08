@@ -15,6 +15,8 @@ const dataDir = path.resolve(get('DataDirectory')), svc = path.resolve(get('Hidd
 fs.mkdirSync(svc, { recursive: true });
 fs.writeFileSync(path.join(svc, 'hostname'), 'w'.repeat(56) + '.anyone\n');
 if (process.env.FAKE_ANON_RECORD) fs.appendFileSync(process.env.FAKE_ANON_RECORD, `${Date.now()} ${process.pid}\n`);
+// the routing rules start.js put in the settings file for this launch (FAKE_ANON_RC_RECORD), as one line per launch
+if (process.env.FAKE_ANON_RC_RECORD) fs.appendFileSync(process.env.FAKE_ANON_RC_RECORD, `${process.pid} ${(rc.match(/^MapAddress .+$/gm) || []).join(' | ')}\n`);
 const http = process.env.FAKE_ANON_HTTP || String(ctl + 1000);
 // in this same process, so that whatever stops it (a SIGKILL too) stops the control port with it
 process.argv = [process.argv[0], 'fake-control-port.mjs', String(ctl), http, dataDir];

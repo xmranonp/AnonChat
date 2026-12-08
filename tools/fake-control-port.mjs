@@ -13,7 +13,7 @@ net.createServer((sock) => {
   sock.on('data', async (d) => {
     buf += d.toString(); let i;
     while ((i = buf.indexOf('\n')) >= 0) {
-      const cmd = buf.slice(0, i).trim(); buf = buf.slice(i + 1); log.push(cmd.slice(0, 60)); counts[cmd.slice(0, 40)] = (counts[cmd.slice(0, 40)] || 0) + 1;
+      const cmd = buf.slice(0, i).trim(); buf = buf.slice(i + 1); log.push(cmd.slice(0, 60)); if (process.env.FAKE_CTRL_RECORD && /^(SETCONF|RESETCONF) MapAddress/.test(cmd)) fs.appendFileSync(process.env.FAKE_CTRL_RECORD, `${process.pid} ${cmd}\n`); counts[cmd.slice(0, 40)] = (counts[cmd.slice(0, 40)] || 0) + 1;
       if (inData) { if (cmd === '.') { inData = false; hsposts++; sock.write('250 OK\r\n'); } continue; }   // the body of a multi-line command (HSPOST)
       if (cmd.startsWith('+HSPOST')) { inData = true; continue; }
       if (cmd.startsWith('GETINFO consensus/')) {

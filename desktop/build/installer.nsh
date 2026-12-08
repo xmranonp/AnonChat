@@ -8,6 +8,9 @@
 
 !macro customUnInstall
   ${ifNot} ${isUpdated}
+    ; Open at startup (Settings): the login entry AnonChat made, so Windows does not try to start a removed app
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "AnonChat"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "AnonChat"
     ${IfNot} ${Silent}
       Push $R9
       StrCpy $R9 "Also delete your AnonChat identity, contacts and messages from this computer?$\r$\n$\r$\nChoose No to keep them for a later reinstall. Deleting can't be undone."

@@ -1,4 +1,4 @@
-"""Both halves of the mailbox in real windows (1.1.0 test builds; needs MAILBOX_PEER_DIR, a mailbox-peer source folder): Bob joins a real
+"""Both halves of the mailbox in real windows (needs MAILBOX_PEER_DIR, a mailbox-peer source folder): Bob joins a real
 mailbox peer from Settings → Mailbox swarm with an invite; his window sends Ana his details by itself (her frames showed she can read
 them); then Bob's app can't be reached directly, and Ana's message goes to his mailbox (📮), Bob's app collects it and shows it once,
 and Ana's 📮 turns into ✓. A call while Bob can't be reached rings nowhere and leaves one "Missed call" in his chat. Bob removes the peer
@@ -17,7 +17,7 @@ PA = 'p' * 56 + '.anyone'
 bridge, ctl = H.free_port(), H.free_port()
 mp = subprocess.Popen(['node', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mbxpeer.mjs'), APP, str(bridge), str(ctl)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 mp.stdout.readline()
-net = H.Net(['ana', 'bob'], extra_peers={PA: bridge}, env={'RL_BURST': '1000', 'RL_PER_MIN': '10000', 'ANONCHAT_SWARM_TEST': '1'})
+net = H.Net(['ana', 'bob'], extra_peers={PA: bridge}, env={'RL_BURST': '1000', 'RL_PER_MIN': '10000'})
 A = {n: net.nodes[n]['addr'] for n in net.nodes}
 def ui(n, path, body=None):
     v = net.nodes[n]

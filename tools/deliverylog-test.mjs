@@ -99,7 +99,7 @@ const SOCKS_PORT = socks.address().port;
 }
 {
   const src = readFileSync(join(APP, 'start.js'), 'utf8');
-  ok('anonrc asks the network for its own reply codes (ExtendedErrors on the SOCKS port)', /^SocksPort 127\.0\.0\.1:\$\{ports\.socks\} ExtendedErrors$/m.test(src));
+  ok('anonrc asks the network for its own reply codes (ExtendedErrors on the SOCKS port)', /^SocksPort 127\.0\.0\.1:\$\{ports\.socks\} ExtendedErrors(\$\{prefs\.isolateSites \? ' IsolateDestAddr' : ''\})?$/m.test(src));
 }
 
 // ---- End to end: the backend's Status log and the Service line ----

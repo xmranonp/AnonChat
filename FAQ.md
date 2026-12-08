@@ -45,7 +45,7 @@ Settings → Backup → **Create backup**, protected by a passphrase of its own 
 ## Privacy and network
 
 **What happens when I click a link?**
-It opens in your usual browser after a warning. Unless that browser uses AnonChat's SOCKS5 proxy (shown in the Circuits tab), the site sees your IP address.
+It opens in your usual browser after a warning. Unless that browser uses AnonChat's SOCKS5 proxy (shown in the Proxy tab), the site sees your IP address.
 
 **Does the app use spell checking or a system proxy?**
 On Linux and Windows the spell checker is off (it would download dictionaries from Google). The app never uses the system proxy.
@@ -54,7 +54,7 @@ On Linux and Windows the spell checker is off (it would download dictionaries fr
 Only when you ask, or when you switch it on. Settings → Updates → **Check for updates** asks the project's releases page whether a newer version exists. With **Check for updates when AnonChat starts** on (it is off by default), the same check runs once at every start, after the network is ready, and a window appears only for a version you haven't seen yet. Either way the request leaves through the Anyone network on a route of its own, new at every start. AnonChat never downloads or installs anything: it shows the version and the link. Open the link in a SOCKS5 compatible browser (your usual browser would reach GitHub directly and show your IP address), using the Anyone proxy `127.0.0.1`, normally port 9050, then compare the file with `SHA256SUMS.txt` on the release page.
 
 **What does "Exit country" do?**
-In the Circuits tab it chooses where SOCKS5 traffic leaves the Anyone network, for apps you point at the proxy (`127.0.0.1`, normally port 9050). Messages to `.anyone` contacts never use exits. AnonChat doesn't change your system or browser proxy settings.
+In the Proxy tab it chooses where SOCKS5 traffic leaves the Anyone network, for apps you point at the proxy (`127.0.0.1`, normally port 9050). Messages to `.anyone` contacts never use exits. AnonChat doesn't change your system or browser proxy settings.
 
 **What is "Dynamic port"?**
 If port 9050 is taken, the next free one is used. With it off and 9050 taken, AnonChat doesn't start rather than use a port that isn't its own.
@@ -68,7 +68,10 @@ Yes: the backend, `anon` and the proxy stop with it. Only one copy of the app ru
 ## Messages and delivery
 
 **Can I message someone who's offline?**
-Yes. There is no store-and-forward server, so your message waits in a local queue and is retried about every 15 seconds for 1, 12 or 24 hours (per chat, 24 by default). **Your app must be running to deliver**, and the two of you must be online together at least once within that time. After that it is marked as not delivered.
+Yes. If they use a mailbox (below), it waits there for them. Otherwise your message waits in a local queue and is retried about every 15 seconds for 1, 12 or 24 hours (per chat, 24 by default). **Your app must be running to deliver**, and the two of you must be online together at least once within that time. After that it is marked as not delivered.
+
+**What is a mailbox?**
+A volunteer mailbox peer that keeps end-to-end encrypted messages for you while your app is closed; the peer can't read them. To get one, ask a peer's operator for an invite, then join in **Settings → Mailbox swarm** with the peer's `.anyone` address and the invite (up to 4 peers). Your contacts' apps learn about it by themselves: messages they send you while you're away show 📮 for them and turn ✓ once your app collects them. Missed calls are kept too. **Turn off** in the same place goes back to direct delivery.
 
 **A message shows ⏳.**
 The contact isn't reachable right now; the message is queued and will go out by itself. In a group, ⏳ shows until every member has received it. To see why, open the network panel (antenna button) → **Status**: lines marked `[AnonChat]` say what happened on the last tries.
@@ -77,19 +80,19 @@ The contact isn't reachable right now; the message is queued and will go out by 
 Their app can reach yours, but yours can't reach theirs. Use **Test connection** in the chat's ⋮ menu: it checks your own address, the contact's address, whether their app answers and whether the two clocks agree, then says what to do. **Rebuild network path** (same menu) clears the old route. Common causes are a computer that slept, a wrong clock, or the same address running on two computers.
 
 **My computer was asleep, and now messages wait or contacts look offline.**
-After a wake the app waits for the network to come back before it sends anything or checks who is online: a few seconds usually, and after a long sleep until the network has a current list of relays, at most about three minutes. Then it clears the network's memory of failed lookups and sends what was waiting. The online dots of your contacts update after the first checks that go through. Nothing is lost: messages stay in the queue.
+After a wake the app waits for the network to come back before it sends anything or checks who is online: a few seconds usually, and after a long sleep until the network has a current list of relays, at most about three minutes. Then it clears the network's memory of failed lookups and sends what was waiting. The online rings of your contacts update after the first checks that go through. Nothing is lost: messages stay in the queue.
 
 **My messages to a contact keep waiting, although they should be there.**
 If their app was restarted, the network can keep yours from finding them for many minutes. Usually their app tells yours that it is back, which clears this at once. If that doesn't reach you and your messages to them keep failing, the app first fetches a fresh copy of their address details, which is usually all it takes (in our tests it brought a restarted contact back within seconds). Only if their messages still fail two minutes after that does it clear the network's memory: first after about three minutes of failing, then less often (15 minutes, an hour, every two hours), never right after you have built a circuit by hand, and not for a contact who answers but is busy. **Rebuild network path** does it at once.
 
 **A contact answered "busy, try again later".**
-If their app (or, later, a mailbox peer) asks for a pause, AnonChat keeps your messages and waits as long as it was asked, at most an hour, instead of trying every 15 seconds. They go out by themselves after the pause.
+If their app (or a mailbox peer) asks for a pause, AnonChat keeps your messages and waits as long as it was asked, at most an hour, instead of trying every 15 seconds. They go out by themselves after the pause.
 
 **What happens to unsent messages when I remove a contact?**
 They are deleted with the chat; the confirmation says so. Messages that were already delivered are not affected on their side.
 
 **What do the colours beside the app name mean?**
-Cyan: ready, and your address can be found. Amber: the network is starting, or your address is not reachable yet (hover to see which). Red: the window lost its link to the app. Cyan says people can reach *you*, not that a given contact is online (that is the dot on their picture).
+Cyan: ready, and your address can be found. Amber: the network is starting, or your address is not reachable yet (hover to see which). Red: the window lost its link to the app. Cyan says people can reach *you*, not that a given contact is online (that is the green ring around their picture).
 
 **I got a "safety number changed" warning.**
 The contact's identity key no longer matches what you pinned. They may have reinstalled, or, rarely, someone is intercepting. Compare the new number with them outside the app before trusting the chat. AnonChat never replaces a contact's keys by itself: if they reinstalled without a backup, remove them, add them again and verify.

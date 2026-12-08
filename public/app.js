@@ -160,6 +160,9 @@ function getOrCreateTgPlayer(msgId, blob) {
 const sessionUrls = new Map();
 const sessionBlobs = new Map();
 
+// The desktop splash (shown before unlocking) uses the same theme as the app: tell the desktop app the current one at start.
+try { window.electron?.setTheme?.(document.documentElement.classList.contains('light') ? 'light' : 'dark'); } catch {}
+
 // Chromium blocks audio until the first user interaction (autoplay policy); a play() before that rejects with NotAllowedError, which is transient.
 let soundEnabled = localStorage.getItem('anyonechat.sound') !== 'false';
 let _notifAudio = null;
@@ -258,6 +261,25 @@ const el = (t, p = {}, ...k) => {
   const n = document.createElement(t);
   for (const [key, v] of Object.entries(p)) { if (key.includes('-')) n.setAttribute(key, v); else n[key] = v; }   // 'aria-label' and 'data-x' are attributes, not properties
   for (const c of k) n.append(c); return n;
+};
+// Line icons (1.1.1): drawn on the same 24-pixel grid, 2-pixel strokes and rounded ends as the app's other icons. Fixed strings only.
+const ICON_PATHS = {
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+  flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  mailbox: '<path d="M22 13V8a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v9h20"/><path d="M6 4a4 4 0 0 1 4 4v9"/><path d="M14 9h4"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  down: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="m18 15-6-6-6 6"/>',
+  renew: '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>',
+};
+const icon = (name, size = 16) => {
+  const n = document.createElement('span'); n.className = 'ico ico-' + name; n.setAttribute('aria-hidden', 'true');
+  n.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name]}</svg>`;
+  return n;
 };
 const concat = (...a) => { const t = a.reduce((n, x) => n + x.length, 0); const o = new Uint8Array(t); let f = 0; for (const x of a) { o.set(x, f); f += x.length; } return o; };
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -1471,7 +1493,8 @@ function initPinScreen() {
     function shake() {
       dots.forEach(d => d.classList.add('error'));
       screen.style.animation = 'none';
-      setTimeout(() => { screen.style.animation = ''; digits = ''; syncDots(); }, 600);
+      // the dots empty again; the message (wrong PIN, PINs don't match) stays until the next key
+      setTimeout(() => { screen.style.animation = ''; digits = ''; dots.forEach((d) => d.classList.remove('filled', 'error')); }, 600);
     }
     function setMode(m) {
       mode = m;
@@ -1524,8 +1547,8 @@ function initPinScreen() {
         setMode('confirm');
       } else if (mode === 'confirm') {
         if (digits !== setupFirst) {
-          shake(); errEl.textContent = t('pin.mismatch');
-          setMode('setup'); return;
+          setMode('setup');          // first: setMode clears the dots and the message
+          shake(); errEl.textContent = t('pin.mismatch'); return;
         }
         const saltBytes = crypto.getRandomValues(new Uint8Array(16));
         const saltB64   = b64.enc(saltBytes);
@@ -1791,6 +1814,8 @@ function initLang() {
       'link.title': t('link.title'), 'link.message': t('link.message'), 'link.detail': t('link.detail'),
       'link.open': t('link.open'), 'link.cancel': t('nav.cancel'),
       'stopped.title': t('stopped.title'), 'stopped.anon': t('stopped.anon'), 'stopped.other': t('stopped.other'),
+      'tray.open': t('tray.open'), 'tray.quit': t('tray.quit'), 'tray.connected': t('tray.connected'), 'tray.connecting': t('tray.connecting'),
+      'tray.offline': t('tray.offline'), 'tray.closedBody': t('tray.closedBody'),
     });
   } catch {}
 }
@@ -1886,8 +1911,8 @@ function renderIdentityCard() {
   avatarBtn.onclick = () => $('#avatar-input').click();
   const meta = el('div', { className: 'me-meta' });
   const addrRow = el('div', { className: 'me-addr-row' });
-  const copy = el('button', { className: 'icon-btn', title: t('nav.copy'), textContent: '⧉' });
-  copy.onclick = async () => { if (!myAddress) return; await navigator.clipboard.writeText(myAddress); copy.textContent = '✓'; setTimeout(() => (copy.textContent = '⧉'), 1500); };
+  const copy = el('button', { className: 'icon-btn', title: t('nav.copy'), 'aria-label': t('nav.copy') }, icon('copy', 14));
+  copy.onclick = async () => { if (!myAddress) return; await navigator.clipboard.writeText(myAddress); copy.replaceChildren(icon('check', 14)); setTimeout(() => copy.replaceChildren(icon('copy', 14)), 1500); };
   addrRow.append(el('div', { className: 'me-addr', title: myAddress || '', textContent: myAddress ? shortAddr(myAddress) : 'publishing…' }), copy);
   meta.append(el('div', { className: 'me-label', textContent: t('nav.myIdentity') }), addrRow);
   top.append(avatarBtn, meta);
@@ -2516,19 +2541,23 @@ function updateUnreadTotal() {
 
 function renderContacts() {
   updateUnreadTotal();
+  // the open chat's header: a green ring around the contact's picture while they're online
+  const openC = contacts.find((x) => x.address === selected);
+  document.querySelector('#conv-head .conv-av-btn')?.classList.toggle('online', !!(openC && openC.online));
   const list = $('#contacts'); list.innerHTML = '';
   if (!contacts.length) { list.append(el('div', { className: 'empty-rail', textContent: t('contacts.empty') })); return; }
   for (const c of sortPinnedFirst(contacts, (c) => c.address)) {
     const unread = unreadContacts.get(c.address) || 0;
     const pinned = isPinned(c.address);
     const ringing = c.address === ringingFrom;
-    const row = el('button', { className: 'contact' + (c.address === selected ? ' active' : '') + (unread > 0 ? ' unread' : '') + (pinned ? ' pinned' : '') + (ringing ? ' ringing' : '') });
+    const row = el('button', { className: 'contact' + (c.address === selected ? ' active' : '') + (unread > 0 ? ' unread' : '') + (pinned ? ' pinned' : '') + (ringing ? ' ringing' : '') + (c.online ? ' online' : '') });
     const av = renderAvatarEl(c.address, c.avatar, 34, 'sm', c.petname);
     const avWrap = el('div', { className: 'avatar-wrap' });
     avWrap.append(av);
     if (c.online !== null) {
       const dot = el('span', { className: 'presence-dot' + (c.online ? ' online' : ' offline') });
       dot.title = c.online ? t('contacts.online') : t('contacts.offline');
+      avWrap.title = dot.title;          // the dot is drawn as a ring around the picture now (styles.css); the status stays readable here
       avWrap.append(dot);
     }
     const txt = el('div', { className: 'contact-text' });
@@ -2653,17 +2682,22 @@ function swarmCapable(addr) {
   fetch('/api/swarm/capable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: addr }) })
     .then((r) => r.json()).then((j) => { if (j.send) sendSwarmDetails(addr); }).catch(() => { _capableTold.delete(addr); });
 }
-const _detailsSending = new Set();
+const _detailsSending = new Set(), _detailsAgain = new Set();
 async function sendSwarmDetails(addr) {
   const contact = contactByAddress(addr);
-  if (!contact || _detailsSending.has(addr)) return;
+  if (!contact) return;
+  // asked again while sending: sent once more afterwards (the details may have changed meanwhile, at the same seq)
+  if (_detailsSending.has(addr)) { _detailsAgain.add(addr); return; }
   _detailsSending.add(addr);
   try {
     const { details } = await fetch('/api/swarm/details-for?address=' + encodeURIComponent(addr)).then((r) => r.json());
     if (!details) return;
     await deliver(contact, encodeFrame('swarm', details, new Uint8Array(0)));
     await fetch('/api/swarm/details-sent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: addr, seq: details.seq }) });
-  } catch {} finally { _detailsSending.delete(addr); }
+  } catch {} finally {
+    _detailsSending.delete(addr);
+    if (_detailsAgain.delete(addr)) sendSwarmDetails(addr);
+  }
 }
 async function sendDueSwarmDetails() {
   try { const { contacts: due } = await fetch('/api/swarm/due').then((r) => r.json()); for (const a of due || []) sendSwarmDetails(a); } catch {}
@@ -2678,7 +2712,7 @@ function noteCallSeen(id, extra = {}) {
   for (const [k, v] of Object.entries(m)) if (now - (typeof v === 'number' ? v : v.t || 0) > 7 * 86400000) delete m[k];
   try { localStorage.setItem('anyonechat.callsSeen', JSON.stringify(m)); } catch {}
 }
-// Settings → Mailbox swarm (test builds): our peers, join with an invite, leave.
+// Settings → Mailbox swarm: our peers, join with an invite, leave.
 const SWARM_JOIN_ERRORS = ['invite-unknown', 'invite-used', 'invite-expired', 'bad-address', 'already', 'too-many', 'full', 'not-allowed', 'not-found'];
 // One sentence per problem (design section 15); peers named by their short address
 const fmtOff = (m) => (m >= 120 ? t('swarm.hours', { n: Math.round(m / 60) }) : t('swarm.minutes', { n: m }));
@@ -4448,7 +4482,7 @@ function renderConversation() {
   sendPendingReadReceipts(c);
   head.innerHTML = '';
   const av = renderAvatarEl(c.address, c.avatar, 36, '', c.petname);
-  const avBtn = el('button', { className: 'conv-av-btn', type: 'button', title: t('conv.viewPic') });
+  const avBtn = el('button', { className: 'conv-av-btn' + (c.online ? ' online' : ''), type: 'button', title: t('conv.viewPic') });
   avBtn.append(av);
   avBtn.onclick = () => showAvatarZoom(c.address, c.avatar, c.petname);
   const hmeta = el('div', { className: 'conv-meta' });
@@ -5207,7 +5241,7 @@ function buildEmoji() {
   // place of the categories in the same scroll area and reuse the same buttons, so skin tones and Recent work as usual.
   const search = el('label', { className: 'emoji-search', innerHTML: SEARCH_SVG });
   const input = el('input', { type: 'text', autocomplete: 'off', spellcheck: false, placeholder: t('emoji.search'), 'aria-label': t('emoji.search') });
-  const clear = el('button', { type: 'button', className: 'emoji-search-x', hidden: true, 'aria-label': t('nav.close'), textContent: '\u2715' });
+  const clear = el('button', { type: 'button', className: 'emoji-search-x', hidden: true, 'aria-label': t('nav.close') }, icon('x', 12));
   search.append(input, clear);
   const results = el('div', { className: 'emoji-section emoji-results', hidden: true });
   const order = [];
@@ -5559,7 +5593,7 @@ function openSearchOverlay() {
       <div class="search-bar">
         <input type="text" id="search-input" placeholder="${t('search.placeholder')}" />
         <span id="search-info"></span>
-        <button id="search-close" type="button">✕</button>
+        <button id="search-close" type="button" aria-label="Close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>`;
     document.body.append(overlay);
   }
@@ -5581,6 +5615,7 @@ function openSearchOverlay() {
     if (first) first.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
   inp.onkeydown = (e) => { if (e.key === 'Escape') closeSearchOverlay(); };
+  $('#search-close').setAttribute('aria-label', t('nav.close'));
   $('#search-close').onclick = closeSearchOverlay;
 }
 function closeSearchOverlay() {
@@ -5835,9 +5870,11 @@ function initLogPanel() {
     globeBody.hidden = !onMap;
     if      (onMap)             showGlobe();
     else  { hideGlobe(); poll(); }
-    netBar.hidden = name !== 'circuits';
+    // 1.1.1: Proxy holds what other apps use (exit country, port, per-site circuits, routing rules); Circuits only the live circuits
+    netBar.hidden = name !== 'proxy';
+    circBar.hidden = name !== 'circuits';
     if (name !== 'circuits') panel.classList.remove('circuits-focus');
-    if (name === 'circuits') refreshNet(); else closeExit();
+    if (name === 'proxy') { refreshNet(); refreshRules(); } else closeExit();
   }
   tabs.forEach(t => t.onclick = () => switchTab(t.dataset.tab));
 
@@ -5867,6 +5904,9 @@ function initLogPanel() {
   // Lives outside #circuits-body, which is rebuilt on every poll, so an open
   // dropdown is never torn down under the user's cursor.
   const netBar     = $('#net-toolbar');
+  const circBar    = $('#circ-toolbar');
+  const isoSw      = $('#isolate-sw');
+  const isoPending = $('#isolate-pending');
   const exitBtn    = $('#exit-btn');
   const exitPop    = $('#exit-pop');
   const exitSearch = $('#exit-search');
@@ -5875,8 +5915,15 @@ function initLogPanel() {
   const portSw     = $('#dyn-port-sw');
   const portSub    = $('#port-sub');
   const socksLine  = $('#net-socks');
+  // Copy the proxy address (said on the button for a moment)
+  const socksCopy = $('#socks-copy');
+  socksCopy.onclick = async () => {
+    try { await navigator.clipboard.writeText(socksLine.textContent); } catch { toast(t('toast.failed')); return; }
+    socksCopy.textContent = t('proxy.copied'); socksCopy.classList.add('done');
+    setTimeout(() => { socksCopy.textContent = t('proxy.copy'); socksCopy.classList.remove('done'); }, 1500);
+  };
   const net = { ready: false, phase: 'starting', progress: null, total: 0, selected: null, applied: false, error: null, countries: [],
-                socksPort: 9050, dynamicPort: true, busy: false };
+                regions: [], socksPort: 9050, dynamicPort: true, isolateSites: false, busy: false };
   let exitHi = -1;
   const PREFERRED_PORT = 9050;
 
@@ -5886,9 +5933,16 @@ function initLogPanel() {
     try { return (regionNames[l] ||= new Intl.DisplayNames([l], { type: 'region' })).of(code) || code; }
     catch { return code; }
   }
+  // Exit regions (lib/regions.js): geographic, each with its own globe
+  const REGION_ICON = { 'R-EU': 'europe', 'R-NA': 'north-america', 'R-APAC': 'asia-pacific', 'R-AFRICA': 'africa' };
+  const isRegion = (code) => !!REGION_ICON[code];
+  const regionShort = (code) => String(code).slice(2);
+  const regionLabel = (code) => `${regionShort(code)} – ${t('region.' + regionShort(code))}`;
+  const placeName = (code) => (isRegion(code) ? t('region.' + regionShort(code)) : countryName(code));
   function flagEl(cc) {
     const wrap = el('span', { className: 'exit-flag' });
     if (!cc) { wrap.append(emojiImg('\u{1F310}', 18)); return wrap; }
+    if (isRegion(cc)) { wrap.append(el('img', { className: 'exit-globe', src: `regions/${REGION_ICON[cc]}.png`, alt: '', draggable: false })); return wrap; }
     const img = el('img', { src: flagSrc(cc), alt: '', draggable: false });
     img.onerror = () => { wrap.textContent = cc; };
     wrap.append(img);
@@ -5897,24 +5951,30 @@ function initLogPanel() {
 
   function renderNet() {
     const sel = net.selected;
-    const selCount = sel ? (net.countries.find(c => c.code === sel) || {}).count : null;
+    const selItem = sel ? ((isRegion(sel) ? net.regions : net.countries).find(c => c.code === sel) || {}) : {};
+    const selCount = sel ? selItem.count : null;
     exitBtn.replaceChildren(
       flagEl(sel),
       el('span', { className: 'exit-label', textContent: sel
-        ? `${sel} – ${countryName(sel)}${selCount ? ` (${selCount})` : ''}` : t('exit.global') }),
-      el('span', { className: 'exit-chev', textContent: '▾' }));
+        ? `${isRegion(sel) ? regionLabel(sel) : `${sel} – ${countryName(sel)}`}${selCount ? ` (${selCount})` : ''}` : t('exit.global') }),
+      el('span', { className: 'exit-chev' }, icon('down', 14)));
     exitSub.className = 'net-sub';
     if (net.busy)                       exitSub.textContent = t('exit.applying');
     else if (!net.ready)                exitSub.textContent = net.phase === 'starting'
       ? t('exit.starting', { pct: net.progress != null ? net.progress + '%' : '' }).trim()
       : net.phase === 'database' ? t('exit.database') : t('exit.loading');
     else if (!sel)                      exitSub.textContent = t('exit.subAuto');
-    else if (net.error === 'no_exits') { exitSub.textContent = t('exit.unavailable', { name: countryName(sel) }); exitSub.classList.add('warn'); }
+    else if (net.error === 'no_exits') { exitSub.textContent = isRegion(sel) ? t('exit.unavailableRegion', { name: placeName(sel) })
+                                                                             : t('exit.unavailable', { name: countryName(sel) }); exitSub.classList.add('warn'); }
     else if (!net.applied)              exitSub.textContent = t('exit.applying');
+    else if (isRegion(sel))             exitSub.textContent = t(selItem.countries === 1 ? 'exit.relaysRegion.one' : 'exit.relaysRegion', { n: selCount || 0, c: selItem.countries || 0 });
     else                                exitSub.textContent = t('exit.relays', { n: selCount || 0 });
     portSw.setAttribute('aria-checked', String(net.dynamicPort));
+    isoSw.setAttribute('aria-checked', String(!!net.isolateSites));
+    // changed since the network program started: it applies at the next start, and says so until then (also after a reload)
+    isoPending.hidden = !!net.isolateSites === !!net.isolateSitesNow;
     portSub.textContent = t('port.desc', { port: PREFERRED_PORT });
-    socksLine.textContent = t('port.socks', { addr: '127.0.0.1:' + net.socksPort });
+    socksLine.textContent = '127.0.0.1:' + net.socksPort;
   }
 
   function exitOptions() {
@@ -5923,9 +5983,14 @@ function initLogPanel() {
     const opts = [];
     const globalLabel = t('exit.global');
     if (!q || globalLabel.toLowerCase().includes(q)) opts.push({ code: null, label: globalLabel, count: total });
+    for (const r of net.regions) {
+      if (!isRegion(r.code)) continue;
+      const label = regionLabel(r.code);
+      if (!q || label.toLowerCase().includes(q)) opts.push({ code: r.code, label, count: r.count, group: 'regions' });
+    }
     for (const c of net.countries) {
       const label = `${c.code} – ${countryName(c.code)}`;
-      if (!q || label.toLowerCase().includes(q)) opts.push({ code: c.code, label, count: c.count });
+      if (!q || label.toLowerCase().includes(q)) opts.push({ code: c.code, label, count: c.count, group: 'countries' });
     }
     return opts;
   }
@@ -5934,7 +5999,11 @@ function initLogPanel() {
     exitOpts = exitOptions();
     exitList.replaceChildren();
     if (!exitOpts.length) { exitList.append(el('div', { className: 'exit-empty', textContent: t('exit.noMatch') })); return; }
+    let group = null;
+    const heads = exitOpts.some((o) => o.group === 'regions');          // no region offered (or none left by the search): no headings
     exitOpts.forEach((o, i) => {
+      // a heading where the regions start and where the countries start
+      if (heads && o.group && o.group !== group) { group = o.group; exitList.append(el('div', { className: 'exit-head', role: 'presentation', textContent: t('exit.' + group) })); }
       const row = el('button', { type: 'button', role: 'option',
         className: 'exit-opt' + (o.code === net.selected ? ' sel' : '') + (i === exitHi ? ' hi' : '') });
       row.setAttribute('aria-selected', String(o.code === net.selected));
@@ -5952,7 +6021,8 @@ function initLogPanel() {
         fetch('/api/network').then(r => r.json()),
       ]);
       Object.assign(net, { ready: c.ready, phase: c.phase, progress: c.progress, total: c.total || 0, selected: c.selected, applied: c.applied, error: c.error,
-        countries: c.countries || [], socksPort: n.socksPort, dynamicPort: n.dynamicPort });
+        countries: c.countries || [], regions: c.regions || [], socksPort: n.socksPort, dynamicPort: n.dynamicPort, isolateSites: n.isolateSites === true,
+        isolateSitesNow: n.isolateSitesNow === true });
     } catch {}
     renderNet();
     if (!exitPop.hidden) renderExitList();
@@ -5983,7 +6053,7 @@ function initLogPanel() {
       if (!exitOpts.length) return;
       exitHi = (exitHi + (e.key === 'ArrowDown' ? 1 : -1) + exitOpts.length) % exitOpts.length;
       renderExitList();
-      const row = exitList.children[exitHi]; if (row) row.scrollIntoView({ block: 'nearest' });
+      const row = exitList.querySelectorAll('.exit-opt')[exitHi]; if (row) row.scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter' && exitOpts.length) {
       e.preventDefault();
       chooseExit(exitOpts[exitHi >= 0 ? exitHi : 0].code);
@@ -6014,6 +6084,185 @@ function initLogPanel() {
     } catch { toast(t('port.setFail')); }
     finally { portSw.disabled = false; renderNet(); }
   };
+
+  isoSw.onclick = async () => {
+    const next = !net.isolateSites;
+    isoSw.disabled = true;
+    try {
+      const r = await fetch('/api/network/isolate-sites', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: next }) });
+      if (!r.ok) throw new Error('isolate');
+      net.isolateSites = next;
+      toast(t('port.restart'));
+    } catch { toast(t('startup.fail')); }
+    finally { isoSw.disabled = false; renderNet(); }
+  };
+
+  // ---- Routing rules (lib/routing.js): chosen sites through their own exit country or region ----
+  const rulesList = $('#rules-list'), rulesEmpty = $('#rules-empty'), ruleAdd = $('#rule-add');
+  let rules = [], rulesMax = { rules: 50, sites: 20 }, rulesState = { applied: true, error: null };
+  // what the backend says about the rules as a whole: they can't be read, or anon doesn't have them yet
+  const rulesNote = el('p', { className: 'rr-note warn', id: 'rules-note', role: 'status', hidden: true });
+  rulesList.before(rulesNote);
+  async function refreshRules() {
+    try {
+      const r = await fetch('/api/routing').then((x) => x.json());
+      rules = Array.isArray(r.rules) ? r.rules : []; if (r.max) rulesMax = r.max;
+      rulesState = { applied: r.applied !== false, error: r.error || null };
+    } catch {}
+    renderRules();
+  }
+  const exitName = (code) => (isRegion(code) ? regionLabel(code) : `${code} – ${countryName(code)}`);
+  function renderRules() {
+    rulesList.replaceChildren();
+    const unreadable = rulesState.error === 'unreadable';
+    rulesNote.hidden = !(unreadable || (!rulesState.applied && rules.some((r) => r.on)));
+    rulesNote.textContent = unreadable ? t('rules.err.unreadable') : t('rules.notApplied');
+    rulesEmpty.hidden = rules.length > 0 || unreadable;
+    ruleAdd.disabled = unreadable || rules.length >= rulesMax.rules;
+    for (const r of rules) {
+      const card = el('div', { className: 'rr' + (r.on ? '' : ' off'), 'data-rule': r.id });
+      const top = el('div', { className: 'rr-top' }, el('span', { className: 'rr-title', textContent: r.name }),
+        el('span', { className: 'rr-exit' }, flagEl(r.exit), el('span', { textContent: exitName(r.exit) })));
+      const dests = el('div', { className: 'rr-dests' });
+      for (const s of r.sites) dests.append(el('span', { className: 'rr-dest', textContent: s }));
+      const via = el('div', { className: 'rr-via' });
+      if (!r.on) via.textContent = t('rules.off');
+      else if (r.error === 'no-exits') { via.textContent = t('rules.noExits', { name: isRegion(r.exit) ? t('region.' + regionShort(r.exit)) : countryName(r.exit) }); via.classList.add('warn'); }
+      else if (!r.relay) via.textContent = t('rules.waiting');
+      else {
+        via.append(document.createTextNode(t('rules.exitNow', { relay: r.relay.nick || '?', cc: r.relay.cc || '?', time: formatTime(r.relay.since) }) + ' · '));
+        const ch = el('button', { type: 'button', className: 'rr-link', textContent: t('rules.change') });
+        ch.onclick = async () => {
+          ch.disabled = true;
+          const res = await fetch(`/api/routing/${encodeURIComponent(r.id)}/change-exit`, { method: 'POST' }).then((x) => x.json().then((j) => ({ ok: x.ok, j }))).catch(() => null);
+          if (!res || !res.ok) toast(t(res && res.j && res.j.error === 'no-exits' ? 'rules.noOther' : res && res.j && res.j.error === 'not-ready' ? 'rules.notReady' : 'rules.err.failed'));
+          else if (res.j.applied === false) toast(t('rules.notApplied'));
+          await refreshRules();
+        };
+        via.append(ch);
+      }
+      const sw = el('button', { type: 'button', className: 'sw', role: 'switch', 'aria-label': r.name });
+      sw.setAttribute('aria-checked', String(!!r.on));
+      sw.append(el('span', { className: 'sw-thumb' }));
+      sw.onclick = async () => { sw.disabled = true; await saveRule(r.id, { on: !r.on }); };
+      const edit = el('button', { type: 'button', className: 'rr-ic', title: t('rules.edit'), 'aria-label': t('rules.edit') }, icon('edit', 14));
+      edit.onclick = () => openRuleDialog(r);
+      const del = el('button', { type: 'button', className: 'rr-ic', title: t('rules.delete'), 'aria-label': t('rules.delete') }, icon('x', 14));
+      del.onclick = async () => {
+        if (!(await askConfirm(t('rules.confirmDelete', { name: r.name }), t('rules.delete')))) return;
+        const res = await fetch(`/api/routing/${encodeURIComponent(r.id)}`, { method: 'DELETE' }).then((x) => x.json().then((j) => ({ ok: x.ok, j }))).catch(() => null);
+        if (!res || !res.ok) toast(ruleError(res && res.j));
+        await refreshRules();
+      };
+      card.append(top, dests, via, el('div', { className: 'rr-act' }, sw, edit, del));
+      rulesList.append(card);
+    }
+  }
+  const ruleError = (j) => {
+    const e = j && j.error;
+    if (e && ['invalid-name', 'no-sites', 'invalid-site', 'ip-site', 'special-site', 'overlap', 'too-many-sites', 'too-many-rules', 'unknown-exit', 'unreadable'].includes(e))
+      return t('rules.err.' + e, { site: j.site || '', rule: j.rule || '', n: e === 'too-many-sites' ? rulesMax.sites : rulesMax.rules });
+    return t('rules.err.failed');
+  };
+  async function saveRule(id, body) {
+    const res = await fetch(id ? `/api/routing/${encodeURIComponent(id)}` : '/api/routing', { method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((x) => x.json().then((j) => ({ ok: x.ok, j }))).catch(() => null);
+    if (!res || !res.ok) { const msg = ruleError(res && res.j); await refreshRules(); return msg; }
+    if (res.j.applied === false) toast(t('rules.notApplied'));
+    await refreshRules();
+    return null;
+  }
+  // The exit picker in the rule dialog: the same countries and regions as the main exit list (Global is not a choice here).
+  function rulePicker(initial, onPick) {
+    let code = initial, hi = -1, opts = [];
+    const wrap = el('div', { className: 'exit-dd rr-picker' });
+    const btn = el('button', { type: 'button', className: 'exit-btn', 'aria-haspopup': 'listbox', 'aria-expanded': 'false' });
+    const pop = el('div', { className: 'exit-pop', hidden: true });
+    const search = el('input', { type: 'text', className: 'exit-search', autocomplete: 'off', spellcheck: false, placeholder: t('exit.search'), 'aria-label': t('exit.search') });
+    const list = el('div', { className: 'exit-list', role: 'listbox', id: 'rule-exit-list' });
+    search.setAttribute('role', 'combobox'); search.setAttribute('aria-controls', 'rule-exit-list'); search.setAttribute('aria-expanded', 'true');
+    pop.append(search, list); wrap.append(btn, pop);
+    const label = () => {
+      btn.replaceChildren();
+      if (!code) { btn.append(el('span', { className: 'exit-label', textContent: t('rules.choose') })); return; }
+      const item = (isRegion(code) ? net.regions : net.countries).find((c) => c.code === code);
+      btn.append(flagEl(code), el('span', { className: 'exit-label', textContent: exitName(code) + (item ? ` (${item.count})` : '') }));
+    };
+    const build = () => {
+      const q = search.value.trim().toLowerCase();
+      opts = [];
+      for (const r of net.regions) if (isRegion(r.code) && (!q || regionLabel(r.code).toLowerCase().includes(q))) opts.push({ code: r.code, label: regionLabel(r.code), count: r.count, group: 'regions' });
+      for (const c of net.countries) { const l = `${c.code} – ${countryName(c.code)}`; if (!q || l.toLowerCase().includes(q)) opts.push({ code: c.code, label: l, count: c.count, group: 'countries' }); }
+      list.replaceChildren();
+      if (hi >= 0) search.setAttribute('aria-activedescendant', 'rule-exit-opt-' + hi); else search.removeAttribute('aria-activedescendant');
+      if (!opts.length) { list.append(el('div', { className: 'exit-empty', textContent: t('exit.noMatch') })); return; }
+      let group = null; const heads = opts.some((o) => o.group === 'regions');
+      opts.forEach((o, i) => {
+        if (heads && o.group !== group) { group = o.group; list.append(el('div', { className: 'exit-head', role: 'presentation', textContent: t('exit.' + group) })); }
+        const row = el('button', { type: 'button', role: 'option', id: 'rule-exit-opt-' + i, className: 'exit-opt' + (o.code === code ? ' sel' : '') + (i === hi ? ' hi' : '') });
+        row.setAttribute('aria-selected', String(o.code === code));
+        row.append(flagEl(o.code), el('span', { className: 'exit-label', textContent: o.label }), el('span', { className: 'exit-count', textContent: String(o.count) }));
+        row.onclick = () => { code = o.code; onPick(code); close(); label(); };
+        list.append(row);
+      });
+    };
+    const outside = (e) => { if (!wrap.contains(e.target)) close(); };
+    const open = () => { pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); search.value = ''; hi = -1; build(); search.focus(); document.addEventListener('mousedown', outside, true); };
+    const close = () => { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', outside, true); };
+    btn.onclick = () => (pop.hidden ? open() : close());
+    search.oninput = () => { hi = -1; build(); };
+    search.onkeydown = (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = Math.max(0, Math.min(opts.length - 1, hi + (e.key === 'ArrowDown' ? 1 : -1))); build(); const r = list.querySelectorAll('.exit-opt')[hi]; if (r) r.scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter' && hi >= 0 && opts[hi]) { e.preventDefault(); code = opts[hi].code; onPick(code); close(); label(); btn.focus(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); btn.focus(); }
+    };
+    label();
+    return wrap;
+  }
+  function openRuleDialog(rule) {
+    let overlay = document.getElementById('rule-overlay');
+    if (!overlay) { overlay = el('div', { id: 'rule-overlay', className: 'confirm-overlay' }); document.body.append(overlay); }
+    overlay.innerHTML = ''; overlay.hidden = false;
+    const opener = document.activeElement;
+    const close = () => { overlay.hidden = true; document.removeEventListener('keydown', onKey, true); const same = rule && rulesList.querySelector(`[data-rule="${CSS.escape(rule.id)}"] .rr-ic`);          // the list was drawn again: that rule's Edit
+      if (opener && opener.isConnected) opener.focus(); else if (same) same.focus(); else ruleAdd.focus(); };
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !overlay.querySelector('.exit-pop:not([hidden])')) { e.stopPropagation(); close(); return; }
+      if (e.key === 'Tab') {          // focus stays in the dialog
+        const f = [...d.querySelectorAll('input, textarea, button')].filter((x) => !x.disabled && x.offsetParent !== null);
+        if (!f.length) return;
+        if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+        else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    let exit = rule ? rule.exit : null;
+    const d = el('div', { className: 'confirm-dialog rr-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'rule-dlg-title' });
+    const name = el('input', { type: 'text', id: 'rule-name', maxLength: 60, value: rule ? rule.name : '' });
+    const sites = el('textarea', { id: 'rule-sites', spellcheck: false, placeholder: 'example.com' });
+    sites.value = rule ? rule.sites.join('\n') : '';
+    const err = el('p', { className: 'rr-err', id: 'rule-err', role: 'alert', hidden: true });
+    const field = (lbl, ctl, hint) => el('label', { className: 'field' }, el('span', { className: 'field-label', textContent: lbl }), ctl, hint ? el('span', { className: 'rr-hint', textContent: hint }) : '');
+    const cancel = el('button', { type: 'button', className: 'confirm-cancel', textContent: t('nav.cancel') });
+    const ok = el('button', { type: 'button', className: 'confirm-ok', id: 'rule-save', textContent: rule ? t('rules.save') : t('rules.add') });
+    cancel.onclick = close;
+    ok.onclick = async () => {
+      ok.disabled = true; err.hidden = true;
+      const msg = await saveRule(rule && rule.id, { name: name.value, sites: sites.value, exit });
+      ok.disabled = false;
+      if (msg) { err.textContent = msg; err.hidden = false; return; }
+      close();
+    };
+    d.append(el('p', { className: 'confirm-msg', id: 'rule-dlg-title', textContent: rule ? t('rules.dlgEdit') : t('rules.dlgAdd') }),
+      field(t('rules.name'), name), field(t('rules.sites'), sites, t('rules.sitesHint')),
+      el('div', { className: 'field' }, el('span', { className: 'field-label', textContent: t('rules.exit') }), rulePicker(exit, (c) => { exit = c; }), el('span', { className: 'rr-hint', textContent: t('rules.exitHint') })),
+      err, el('div', { className: 'confirm-actions' }, cancel, ok));
+    overlay.append(d);
+    name.focus();
+    if (!net.countries.length) refreshNet();
+  }
+  ruleAdd.onclick = () => openRuleDialog(null);
 
   const newCircBtn = $('#new-circuit-btn');
   const newCircLabel = newCircBtn.querySelector('.net-btn-label');
@@ -6068,6 +6317,44 @@ function initLogPanel() {
     if (idx === 0) return 'guard';
     if (idx < n - 1 || circuit.state !== 'BUILT') return 'relay';
     return LAST_HOP_ROLE[circuit.purpose] || (/^HS_/.test(circuit.purpose || '') ? 'relay' : 'exit');
+  }
+  // What a circuit is for, in plain words: a contact (a chat or call, or reaching their address), the SOCKS proxy, our own address
+  // (contacts reaching us), or the network's own work.
+  function circuitKind(c) {
+    const p = c.purpose || '', hs = c.hsState || '';
+    if (/^HS_CLIENT/.test(p) || /^HSC/.test(hs)) {
+      // a contact's (or our own) mailbox peer, when that is where its streams go
+      const toPeer = (c.streams || []).some((x) => { const a = (String(x.target || '').match(/^([a-z2-7]{56}\.anyone)/i) || [])[1]; return a && _cirMbx[a.toLowerCase()]; });
+      return toPeer ? 'mailbox' : 'contact';
+    }
+    if (/^HS_SERVICE/.test(p) || /^HSS/.test(hs)) return 'service';
+    if (GENERAL_PURPOSES.includes(p)) return 'proxy';
+    return 'other';
+  }
+  // The circuit read left to right: entry guard → relay → exit (or rendezvous…) → where it goes. Relay flags only when asked for.
+  function renderPath(c, withFlags) {
+    const path = el('div', { className: 'cpath' });
+    c.relays.forEach((r, i) => {
+      if (i) path.append(el('div', { className: 'cpath-link', 'aria-hidden': 'true' }));
+      const role = relayRole(c, i);
+      const hop = el('div', { className: 'cpath-hop' });
+      hop.append(el('span', { className: 'cpath-role', textContent: t('circuits.role.' + role), title: t('circuits.roleTip.' + role) }),
+        el('span', { className: 'cpath-name', textContent: r.nickname || shortFp(r.fingerprint) }));
+      if (r.ip) hop.append(el('span', { className: 'cpath-ip', textContent: r.ip }));
+      // the relay's country (from the IP address, offline), with the speed and flags
+      // (only a real country: a code with no name of its own, like ZZ for unknown or AP, is left out)
+      const ccName = r.country ? countryName(r.country) : null;
+      if (withFlags && ccName && ccName !== r.country && r.country !== 'ZZ') hop.append(el('span', { className: 'cpath-cc', title: ccName }, flagEl(r.country), el('span', { textContent: ccName })));
+      // the speed is a detail, like the flags: shown with them
+      if (withFlags && r.bandwidth) hop.append(el('span', { className: 'cpath-bw', textContent: '~' + fmtBw(r.bandwidth), title: t('circuits.bwTip') }));
+      if (withFlags && r.flags && r.flags.length) {
+        const chips = el('div', { className: 'hop-flags' });
+        for (const f of r.flags) chips.append(el('span', { className: 'hop-flag f-' + f, textContent: f, title: tip('circuits.flagTip.' + f) }));
+        hop.append(chips);
+      }
+      path.append(hop);
+    });
+    return path;
   }
   function renderHops(c) {
     const hops = el('div', { className: 'hops' });
@@ -6133,6 +6420,8 @@ function initLogPanel() {
   // returned, so a click on Show/Hide changed nothing on screen until a request got through; a second click then undid the first. Now a
   // routine poll waits for the one in flight, and a click redraws at once from the last answer.
   let _cirSeq = 0, _cirSig = '', _cirShown = false, _cirLast = null, _cirInFlight = 0;
+  let _cirMbx = {};          // mailbox peer address → whose mailbox ('' ours, else contacts' addresses), from the backend
+  const cirFlagsOpen = new Set();          // circuits whose relay flags are shown (kept across refreshes)
   async function renderCircuits(force = false) {
     if (!force && _cirInFlight) return;
     const seq = ++_cirSeq;
@@ -6150,10 +6439,11 @@ function initLogPanel() {
   }
   function drawCircuits(d, force) {
     const all = d.circuits;
+    _cirMbx = d.mailboxPeers && typeof d.mailboxPeers === 'object' ? d.mailboxPeers : {};
     const callTo = typeof d.callTo === 'string' ? d.callTo.toLowerCase() : null;     // the contact we're calling, on a route we opened
     const carriesCall = (c) => !!callTo && c.inUse && (c.streams || []).some((x) => String(x.target || '').toLowerCase().startsWith(callTo + ':'));
-    const sig = JSON.stringify([getLang(), circuitsFocus, callTo, [...userCircuitIds], all.map((c) => [c.id, c.state, c.purpose, c.hsState, c.inUse,
-      (c.streams || []).map((x) => x.state + x.target), c.relays.map((r) => [r.fingerprint, r.nickname, r.ip, r.bandwidth, (r.flags || []).join()])]),
+    const sig = JSON.stringify([getLang(), circuitsFocus, callTo, [...userCircuitIds], [...cirFlagsOpen], _cirMbx, all.map((c) => [c.id, c.state, c.purpose, c.hsState, c.inUse,
+      (c.streams || []).map((x) => x.state + x.target), c.relays.map((r) => [r.fingerprint, r.nickname, r.ip, r.bandwidth, (r.flags || []).join(), r.country || ''])]),
       typeof contacts !== 'undefined' ? contacts.map((c) => c.address + c.petname) : []]);
     if (!force && sig === _cirSig) return;
     _cirSig = sig;
@@ -6164,25 +6454,30 @@ function initLogPanel() {
 
     const isUserBuilt = (c) => userCircuitIds.has(String(c.id));
     const userBuilt = all.filter(isUserBuilt);
-    const liveOthers = all.filter(c => !isUserBuilt(c) && c.inUse);
+    // Looking up a contact's address in the directory (HS_CLIENT_HSDIR) lasts a moment and says nothing about the routes in use: not listed.
+    const liveOthers = all.filter(c => !isUserBuilt(c) && c.inUse && c.purpose !== 'HS_CLIENT_HSDIR');
     liveOthers.sort((a, b) => Number(b.id) - Number(a.id));
 
     const head = el('div', { className: 'circuits-head' });
     const total = userBuilt.length + liveOthers.length;
-    head.append(el('span', { className: 'circuits-count', textContent: t('circuits.active', { n: total }) }));
+    // the bar above the list: how many, and what they are for
+    const kinds = {};
+    for (const c of [...userBuilt, ...liveOthers]) { const k = circuitKind(c); kinds[k] = (kinds[k] || 0) + 1; }
+    $('#circ-count').textContent = t(total === 1 ? 'circuits.countOne' : 'circuits.count', { n: total });
+    $('#circ-split').textContent = ['contact', 'mailbox', 'proxy', 'service', 'other'].filter((k) => kinds[k]).map((k) => t('circuits.split.' + k, { n: kinds[k] })).join(' · ');
+    head.append(el('span', { className: 'circuits-about', textContent: t('circuits.about') }));
     if (total) {
       const tog = el('button', { type: 'button', className: 'circuits-toggle',
         title: circuitsFocus ? t('circuits.unfocusTip') : t('circuits.focusTip') });
       tog.setAttribute('aria-pressed', String(circuitsFocus));
       tog.append(el('span', { textContent: circuitsFocus ? t('circuits.hide') : t('circuits.show') }),
-                 el('span', { className: 'circuits-chev', textContent: circuitsFocus ? '▴' : '▾' }));
+                 el('span', { className: 'circuits-chev' }, icon(circuitsFocus ? 'up' : 'down', 12)));
       tog.onclick = () => { circuitsFocus = !circuitsFocus; closeExit(); if (_cirLast) drawCircuits(_cirLast, true); renderCircuits(true); };
       head.append(tog);
     }
     if (!total) circuitsFocus = false;
     applyCircuitsFocus(total > 0);
     cirBody.append(head);
-    cirBody.append(el('div', { className: 'circuits-about', textContent: t('circuits.about') }));
 
     const show = [...userBuilt, ...liveOthers];
     if (!show.length) {
@@ -6197,10 +6492,11 @@ function initLogPanel() {
         + (c.inUse ? ' live' : '') });
       const hdr  = el('div', { className: 'circuit-head' });
       hdr.append(
-        el('span', { className: 'circuit-id', textContent: '#' + c.id }),
-        el('span', { className: 'circuit-state ' + circuitState(c).cls, textContent: circuitState(c).text, title: t('circuits.stateTip') }),
-        el('span', { className: 'circuit-purpose', textContent: (c.purpose || '').replace(/_/g, ' ').toLowerCase(), title: tip('circuits.purposeTip.' + c.purpose) }),
+        el('span', { className: 'circuit-kind', textContent: t('circuits.kind.' + circuitKind(c)) }),
+        el('span', { className: 'circuit-raw', title: tip('circuits.purposeTip.' + c.purpose) }, el('span', { className: 'circuit-id', textContent: '#' + c.id }), ' · ' + (c.purpose || '').replace(/_/g, ' ').toLowerCase()),
       );
+      // "Built" is the usual case: said only while it isn't
+      if (c.state !== 'BUILT') hdr.append(el('span', { className: 'circuit-state ' + circuitState(c).cls, textContent: circuitState(c).text, title: t('circuits.stateTip') }));
       if (c.inUse) {
         const live = el('span', { className: 'circuit-live', title: t('circuits.liveTip') });
         live.append(el('span', { className: 'live-dot' }),
@@ -6210,7 +6506,7 @@ function initLogPanel() {
       if (isUserBuilt(c)) hdr.append(el('span', { className: 'circuit-mine', textContent: t('circuits.yours'), title: t('circuits.yoursTip') }));
       const callName = carriesCall(c) ? (contactByAddress(callTo)?.petname || shortAddr(callTo)) : null;
       if (callName) hdr.append(el('span', { className: 'circuit-mine circuit-call', textContent: t('circuits.callBadge'), title: t('circuits.callBadgeTip', { name: callName }) }));
-      const closeBtn = el('button', { className: 'circuit-close', type: 'button', title: t('circuits.closeBtn'), textContent: '✕' });
+      const closeBtn = el('button', { className: 'circuit-close', type: 'button', title: t('circuits.closeBtn'), 'aria-label': t('circuits.closeBtn') }, icon('x', 13));
       closeBtn.onclick = async () => {
         closeBtn.disabled = true;
         try { await fetch('/api/circuit/' + c.id, { method: 'DELETE' }); }
@@ -6218,33 +6514,38 @@ function initLogPanel() {
         userCircuitIds.delete(String(c.id));
         renderCircuits(true);
       };
-      hdr.append(closeBtn);
+      hdr.append(el('span', { className: 'circuit-sp' }), closeBtn);
       card.append(hdr);
-      card.append(renderHops(c));
+      const flagsOpen = cirFlagsOpen.has(String(c.id));
+      const path = renderPath(c, flagsOpen);
+      card.append(path);
 
+      // where it goes: one box; a contact's name (or short address), whose mailbox a peer is, or the site; more on a small second line
       if (c.inUse && c.streams.length) {
-        const sList = el('div', { className: 'stream-list' });
-        const targets = Array.from(new Set(c.streams.map(s => s.target).filter(Boolean))).slice(0, 3);
-        for (const tgt of targets) {
-          const addrMatch = tgt.match(/^([a-z2-7]{56}\.anyone)/i);
-          let label = tgt, lock = false;
-          if (addrMatch && typeof contacts !== 'undefined' && Array.isArray(contacts)) {
-            const known = contacts.find(c => c.address === addrMatch[1].toLowerCase());
-            lock = true;
-            if (known) label = ' → ' + known.petname;
-            else label = ' → ' + shortAddr(addrMatch[1]);
-            if (callTo && addrMatch[1].toLowerCase() === callTo) label += ' · ' + t('relaymap.voiceCall');
-          }
-          sList.append(el('span', { className: 'stream-target',
-            title: addrMatch ? t('circuits.hsDestTip') : t('circuits.destTip', { target: tgt, service: portService(tgt) }) },
-            ...(lock ? [emojiImg('🔒', 12), label] : [label])));
+        // a routing rule's stream names its pinned exit (`site.<fingerprint>.exit`): shown as the site alone, the exit is the last card
+        const noExit = (x) => String(x).replace(/\.\$?[0-9a-f]{40}\.exit(?=:|$)/i, '').replace(/\.[a-z0-9]{1,19}\.exit(?=:|$)/i, '');
+        const targets = Array.from(new Set(c.streams.map(s => s.target).filter(Boolean).map(noExit)));
+        const tgt = targets[0] || '';
+        const addr = (tgt.match(/^([a-z2-7]{56}\.anyone)/i) || [])[1]?.toLowerCase();
+        const nameOf = (a) => (typeof contacts !== 'undefined' && Array.isArray(contacts) && contacts.find((x) => x.address === a)?.petname) || shortAddr(a);
+        let ico = null, main = tgt, small = '', tipText = t('circuits.destTip', { target: tgt, service: portService(tgt) });
+        if (addr) {
+          const owners = _cirMbx[addr];
+          tipText = t('circuits.hsDestTip');
+          if (owners && owners.length) { ico = 'mailbox'; main = owners.includes('') ? t('circuits.mbxYours') : nameOf(owners[0]); small = t('circuits.mbxSmall', { addr: shortAddr(addr) }); }
+          else { ico = 'lock'; main = nameOf(addr); if (callTo && addr === callTo) small = t('relaymap.voiceCall'); }
         }
-        if (c.streams.length > targets.length) {
-          sList.append(el('span', { className: 'stream-target dim',
-            textContent: t('circuits.more', { n: c.streams.length - targets.length }),
-            title: t('circuits.moreTip', { n: c.streams.length - targets.length }) }));
-        }
-        card.append(sList);
+        if (targets.length > 1) small = (small ? small + ' · ' : '') + t('circuits.more', { n: targets.length - 1 });
+        const box = el('div', { className: 'cpath-dest', title: tipText });
+        box.append(el('span', { className: 'cpath-dest-main' }, ...(ico ? [icon(ico, 12), ' '] : []), main));
+        if (small) box.append(el('span', { className: 'cpath-dest-sub', textContent: small }));
+        path.append(el('div', { className: 'cpath-link', 'aria-hidden': 'true' }), box);
+      }
+      if (c.relays.some((r) => (r.flags && r.flags.length) || r.bandwidth || r.country)) {
+        const more = el('button', { type: 'button', className: 'cpath-more' }, icon(flagsOpen ? 'up' : 'down', 12), el('span', { textContent: t(flagsOpen ? 'circuits.flagsHide' : 'circuits.flagsShow') }));
+        more.setAttribute('aria-expanded', String(flagsOpen));
+        more.onclick = () => { if (flagsOpen) cirFlagsOpen.delete(String(c.id)); else cirFlagsOpen.add(String(c.id)); if (_cirLast) drawCircuits(_cirLast, true); };
+        card.append(more);
       }
 
       cirBody.append(card);
@@ -6356,10 +6657,8 @@ function initLogPanel() {
 
   async function poll() {
     refreshHeader();
-    if (activeTab === 'circuits') {
-      renderCircuits();
-      if (!net.ready || (net.selected && !net.applied)) refreshNet();
-    }
+    if (activeTab === 'circuits') renderCircuits();
+    if (activeTab === 'proxy' && (!net.ready || (net.selected && !net.applied))) refreshNet();
   }
 }
 
@@ -6718,7 +7017,7 @@ async function openGroupManage(g) {
       row.append(add);
     }
     if (isAdmin && m.address !== myAddr && g.members.length > 2) {
-      const rm = el('button', { type: 'button', className: 'grp-rm-btn', title: t('groups.removeMember'), textContent: '✕' });
+      const rm = el('button', { type: 'button', className: 'grp-rm-btn', title: t('groups.removeMember'), 'aria-label': t('groups.removeMember') }, icon('x', 13));
       rm.onclick = async () => {
         if (!(await askConfirm(t('groups.removeConfirm', { name: m.petname })))) return;
         g.members = g.members.filter(x => x.address !== m.address);
@@ -7570,6 +7869,43 @@ async function showUpdateWindow(r) {
   copyBtn.focus();
 }
 
+async function renderStartupSettings(box) {
+  const r = await window.electron.desktopPrefs().catch(() => null);
+  if (!r || !r.prefs) return;
+  let prefs = r.prefs;
+  box.replaceChildren(el('h4', { className: 'set-title', style: 'margin-top:24px', textContent: t('startup.title') }));
+  const rows = [];
+  const row = (key, label, desc, sub, needs) => {
+    const line = el('div', { className: 'set-opt-row' + (sub ? ' set-sub' : '') });
+    const text = el('div', { style: 'flex:1' });
+    text.append(el('div', { className: 'set-row-label', textContent: label }), el('div', { className: 'set-desc', textContent: desc }));
+    const b = el('button', { type: 'button', className: 'set-toggle', id: 'startup-' + key, role: 'switch' });
+    b.onclick = async () => {
+      b.disabled = true;
+      const res = await window.electron.setDesktopPrefs({ [key]: !prefs[key] }).catch(() => null);
+      if (!res || res.error) toast(t('startup.fail'));
+      if (res && res.prefs) prefs = res.prefs;
+      sync();
+    };
+    line.append(text, b); box.append(line);
+    rows.push({ key, b, needs });
+  };
+  const sync = () => {
+    for (const { key, b, needs } of rows) {
+      const on = !!prefs[key];
+      b.textContent = on ? t('toggle.on') : t('toggle.off');
+      b.className = 'set-toggle' + (on ? ' on' : '');
+      b.setAttribute('aria-checked', String(on));
+      b.disabled = !!needs && !prefs[needs];          // the indented switch only matters when the one above is on
+    }
+  };
+  row('openAtLogin', t('startup.open'), t('startup.openDesc'));
+  row('startMinimised', t('startup.min'), t('startup.minDesc'), true, 'openAtLogin');
+  row('keepInTray', t('startup.tray'), t('startup.trayDesc') + (r.platform === 'linux' ? ' ' + t('startup.trayGnome') : ''));
+  row('trayUnread', t('startup.unread'), t('startup.unreadDesc'), true, 'keepInTray');
+  sync();
+}
+
 function openSettingsDialog(focus) {
   let overlay = document.getElementById('settings-overlay');
   if (!overlay) {
@@ -7612,6 +7948,7 @@ function openSettingsDialog(focus) {
   themeBtn.onclick = () => {
     const light = document.documentElement.classList.toggle('light');
     localStorage.setItem('anyonechat.theme', light ? 'light' : 'dark');
+    try { window.electron?.setTheme?.(light ? 'light' : 'dark'); } catch {}          // the desktop splash follows it
     syncThemeBtn();
   };
   themeRow.append(themeBtn);
@@ -7670,6 +8007,9 @@ function openSettingsDialog(focus) {
   langRow.append(langSel);
   dialog.append(langRow);
 
+  // Startup and tray (desktop app only, 1.1.1): kept by the desktop app itself (desktop.json), which needs them before anything is unlocked.
+  if (window.electron?.desktopPrefs) { const box = el('div', { id: 'startup-settings' }); dialog.append(box); renderStartupSettings(box).catch(() => {}); }
+
   // Notifications: on by default, showing only the name. The browser asks for permission when they are switched on here.
   {
     dialog.append(el('h4', { className: 'set-title', style: 'margin-top:24px', textContent: t('settings.notifications') }));
@@ -7703,7 +8043,7 @@ function openSettingsDialog(focus) {
     dialog.append(row, showRow);
   }
 
-  // Mailbox swarm (1.1.0 test builds): shown when joining is allowed here, or when peers are already joined.
+  // Mailbox swarm (joining open to everyone from 1.1.1): shown when joining is allowed here, or when peers are already joined.
   { const box = el('div', { id: 'swarm-settings' }); dialog.append(box); renderSwarmSettings(box).catch(() => {}); }
 
   // Both toggles default to OFF: a privacy-first app shouldn't broadcast presence or read state without an explicit opt-in.
@@ -7887,11 +8227,15 @@ function openSettingsDialog(focus) {
   const closeRow = el('div', { className: 'confirm-actions' });
   const close = el('button', { className: 'confirm-cancel', type: 'button', textContent: t('nav.close') });
   close.onclick = () => { overlay.hidden = true; };
-  const about = el('button', { className: 'about-link', type: 'button', textContent: t('settings.about') });
+  // About and Report an issue: two quiet buttons together on the left, Close on the right
+  closeRow.classList.add('set-foot');
+  const about = el('button', { className: 'set-foot-btn', id: 'about-link', type: 'button' },
+    el('span', { className: 'set-foot-ico' }, icon('info', 15)), el('span', { textContent: t('settings.about') }));
   about.onclick = () => openAboutDialog();
-  const report = el('button', { className: 'about-link', id: 'report-link', type: 'button', textContent: t('report.title') });
+  const report = el('button', { className: 'set-foot-btn', id: 'report-link', type: 'button' },
+    el('span', { className: 'set-foot-ico' }, icon('flag', 15)), el('span', { textContent: t('report.title') }));
   report.onclick = () => openReportDialog();
-  closeRow.append(about, report, close);
+  closeRow.append(about, report, el('span', { className: 'set-foot-sp' }), close);
   dialog.append(closeRow);
 
   overlay.append(dialog);

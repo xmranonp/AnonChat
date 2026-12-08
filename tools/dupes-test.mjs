@@ -1,4 +1,4 @@
-// Copies of a message (1.0.11): lib/dupes.js remembers (sender, ciphertext) for 9 days in sealed daily files, and the backend stores a
+// Copies of a message (1.0.11): lib/dupes.js remembers (sender, ciphertext) for 10 days in sealed daily files, and the backend stores a
 // copy that arrives after a restart only once. Non-canonical base64 is refused. Needs `npm install` for the backend part.
 // Run: node tools/dupes-test.mjs
 import { spawn } from 'node:child_process';
@@ -31,10 +31,10 @@ console.log('1. lib/dupes.js');
   ok('…holding hashes, not the ciphertext or the sender', !readFileSync(join(dir, files[0])).toString().includes('ct1') && !readFileSync(join(dir, files[0])).toString().includes('"A"'));
   d = create({ dir, seal, open, now: () => clock.t });
   ok('after a restart the copy is still recognised', d.has('A', 'ct1') && d.add('A', 'ct1') === true);
-  clock.t += 8 * DAY; d.add('C', 'ct2'); d.flush();
-  ok('8 days later: still recognised', d.has('A', 'ct1'));
+  clock.t += 9 * DAY; d.add('C', 'ct2'); d.flush();
+  ok('9 days later: still recognised', d.has('A', 'ct1'));
   clock.t += 1 * DAY; d.add('C', 'ct3'); d.flush();
-  ok('after 9 days it is forgotten, and its file is gone', !d.has('A', 'ct1') && !readdirSync(dir).includes('2026-11-20'), readdirSync(dir).join(','));
+  ok('after 10 days it is forgotten, and its file is gone', !d.has('A', 'ct1') && !readdirSync(dir).includes('2026-11-20'), readdirSync(dir).join(','));
   writeFileSync(join(dir, '2026-11-29'), 'damaged');
   d = create({ dir, seal, open, now: () => clock.t });
   ok('a damaged day file is set aside, not fatal', d.has('C', 'ct3') === true || d.has('C', 'ct3') === false);

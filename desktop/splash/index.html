@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<script>try { if (new URLSearchParams(location.search).get('theme') === 'light') document.documentElement.classList.add('light'); } catch (e) {}</script>
 <title>AnonChat</title>
 <style>
   @import url('about:blank');
@@ -91,6 +92,44 @@
   .key .danger { padding: 9px; border-radius: 8px; border: 1px solid #E86A6A; background: transparent; color: #E86A6A;
     font: 600 13px 'Inter', sans-serif; cursor: pointer; }
   .key .danger:disabled { opacity: 0.5; cursor: default; }
+
+  /* Refresh (1.1.1): a soft gradient card with a light edge, a rounded glowing progress bar, rounder fields, a filled button.
+     Light when the app's theme is light (passed by the desktop app as ?theme=light). */
+:root { --ink: #1A1B1D; --panel: #26272A; --border: rgba(255,255,255,.09); }
+body { background: linear-gradient(180deg, #222326, #1B1C1F); border: 1px solid rgba(255,255,255,.09); border-radius: 16px; box-shadow: inset 0 1px 0 rgba(255,255,255,.06); }
+.logo { filter: none; }
+.wordmark { letter-spacing: -0.015em; }
+.relay .node { background: #2B2C30; border-color: rgba(255,255,255,.14); }
+.relay .wire { background: rgba(255,255,255,.12); height: 2px; border-radius: 1px; }
+.status { font-family: 'Inter', sans-serif; font-size: 12.5px; color: #B8B8B8; }
+.bar { width: 260px; height: 6px; background: rgba(255,255,255,.07); border-radius: 999px; box-shadow: inset 0 1px 2px rgba(0,0,0,.35); }
+.bar > i { background: linear-gradient(90deg, #1698C2, #24B6E0); border-radius: 999px; box-shadow: none; }
+.hint { font-family: 'Inter', sans-serif; font-size: 11px; color: #8E8E8E; }
+.key input { border-radius: 12px; background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.1); box-shadow: inset 0 1px 2px rgba(0,0,0,.25); padding: 11px 56px 11px 14px; }
+.key .go { border-radius: 12px; border-color: transparent; background: linear-gradient(180deg, #24B6E0, #1698C2); box-shadow: 0 2px 6px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.14); padding: 11px; }
+.key .links button { text-decoration: none; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.04); }
+
+html.light { --ink: #F6F7F9; --panel: #FFFFFF; --border: rgba(16,24,40,.10); --text: #1C1C1E; --dim: #55555B; --muted: #6B6B72; --signal: #0679AA; --signal-rgb: 6,121,170; }
+html.light body { background: linear-gradient(180deg, #FFFFFF, #F3F4F6); border: 1px solid rgba(16,24,40,.10); border-radius: 16px; color: #1C1C1E; }
+html.light .logo { filter: none; }
+html.light .relay .node { background: #FFFFFF; border-color: rgba(16,24,40,.18); }
+html.light .relay .wire { background: rgba(16,24,40,.12); height: 2px; }
+html.light .status { font-family: 'Inter', sans-serif; font-size: 12.5px; color: #55555B; }
+html.light .bar { width: 260px; height: 6px; background: rgba(16,24,40,.07); border-radius: 999px; }
+html.light .bar > i { background: linear-gradient(90deg, #0679AA, #1BA8D6); border-radius: 999px; }
+html.light .hint { font-family: 'Inter', sans-serif; font-size: 11px; color: #6B6B72; }
+html.light .key input { border-radius: 12px; background: #FFFFFF; border-color: rgba(16,24,40,.14); color: #1C1C1E; padding: 11px 56px 11px 14px; }
+html.light .key .go { border-radius: 12px; border-color: transparent; background: linear-gradient(180deg, #0679AA, #05668F); color: #fff; box-shadow: 0 2px 6px rgba(16,24,40,.15); padding: 11px; }
+html.light .key .links button { text-decoration: none; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(16,24,40,.10); background: #FFFFFF; color: #55555B; }
+
+html.light .key .err { color: #C0392B; }
+html.light .key .danger { border-color: #C0392B; color: #C0392B; }
+html.light .key .show { color: #6B6B72; }
+html.light .key input { box-shadow: 0 1px 2px rgba(16,24,40,.05); }
+html.light .key .links button { box-shadow: none; }
+html.light .key input:focus { border-color: #0679AA; box-shadow: 0 0 0 3px rgba(6,121,170,.18); }
+html.light .key .links button:hover { color: #1C1C1E; }
+html.light .hint.long { color: var(--text); }
 </style>
 </head>
 <body>

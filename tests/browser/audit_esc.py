@@ -15,7 +15,7 @@ try:
             pg.click('#settings-btn'); pg.wait_for_timeout(delay); pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
             ok = ok and hidden(pg, 'settings-overlay')
         H.check('Escape closes Settings (100 ms, 0.5 s and 1.5 s after opening)', ok)
-        pg.click('#settings-btn'); pg.wait_for_timeout(300); pg.click('.settings-dialog .about-link'); pg.wait_for_timeout(300)
+        pg.click('#settings-btn'); pg.wait_for_timeout(300); pg.click('#about-link'); pg.wait_for_timeout(300)
         pg.keyboard.press('Escape'); pg.wait_for_timeout(200)
         H.check('with About open on top, Escape closes About only', hidden(pg, 'about-overlay') and not hidden(pg, 'settings-overlay'))
         pg.keyboard.press('Escape'); pg.wait_for_timeout(200)

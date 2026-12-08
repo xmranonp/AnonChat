@@ -47,7 +47,7 @@
           <img class="brand-logo" src="/app-icon.png" alt="" width="34" height="34">
           <div class="brand-title">
             <span class="brand-name"><b>Anon</b>Chat</span>
-            <span class="brand-version">v1.1.0</span>
+            <span class="brand-version">v1.1.1</span>
           </div>
           <span class="net-dot" id="ws-dot" aria-hidden="true"></span>
         </div>
@@ -96,47 +96,76 @@
             <span class="lrn"></span>
           </div>
           <span class="log-head-title" data-i18n="nav.networkStatus">Network Status</span>
-          <button class="ctl-btn" id="log-close" type="button">✕</button>
+          <button class="ctl-btn" id="log-close" type="button" aria-label="Close" data-i18n-attr="aria-label:nav.close"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
         </div>
         <div class="log-tabs">
           <button class="log-tab on" data-tab="status"   type="button" data-i18n="tabs.status">Status</button>
           <button class="log-tab"    data-tab="circuits" type="button" data-i18n="tabs.circuits">Circuits</button>
+          <button class="log-tab"    data-tab="proxy"    type="button" data-i18n="tabs.proxy">Proxy</button>
           <button class="log-tab"    data-tab="map"      type="button" data-i18n="relaymap.tab">Map</button>
-        </div>
-        <div class="net-toolbar" id="net-toolbar" hidden>
-          <div class="net-row top">
-            <div class="net-text">
-              <div class="net-title" data-i18n="exit.title">Exit country</div>
-              <div class="net-sub" id="exit-sub"></div>
-              <div class="net-note" data-i18n="exit.note"></div>
-            </div>
-            <div class="exit-dd">
-              <button type="button" class="exit-btn" id="exit-btn" aria-haspopup="listbox" aria-expanded="false"></button>
-              <div class="exit-pop" id="exit-pop" hidden>
-                <input type="text" class="exit-search" id="exit-search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:exit.search,aria-label:exit.search">
-                <div class="exit-list" id="exit-list" role="listbox"></div>
-              </div>
-            </div>
-          </div>
-          <div class="net-grid">
-            <div class="net-col">
-              <div class="net-line">
-                <button type="button" class="sw" id="dyn-port-sw" role="switch" aria-checked="true" data-i18n-attr="aria-label:port.title"><span class="sw-thumb"></span></button>
-                <div class="net-title" data-i18n="port.title">Dynamic port</div>
-              </div>
-              <div class="net-note" id="port-sub"></div>
-              <div class="net-socks" id="net-socks"></div>
-              <div class="net-note" data-i18n="port.socksHint"></div>
-            </div>
-            <div class="net-col net-col-right">
-              <button type="button" class="net-btn" id="new-circuit-btn" data-i18n-attr="title:circuits.renewDesc"><span class="net-btn-ico" aria-hidden="true">↺</span><span class="net-btn-label" data-i18n="nav.newCircuit">Request new circuit</span></button>
-              <div class="net-note" data-i18n="circuits.renewDesc"></div>
-            </div>
-          </div>
         </div>
         <div class="log-stats"  id="log-stats"></div>
         <div class="hs-health"  id="hs-health"></div>
         <div class="bw-meter"   id="bw-meter" hidden></div>
+        <!-- 1.1.1: under the address / uptime / bootstrap block, as on Status -->
+        <div class="net-toolbar" id="net-toolbar" hidden>
+          <div class="px-cards">
+            <section class="px-card" aria-labelledby="px-socks-h">
+              <h3 class="px-h" id="px-socks-h" data-i18n="proxy.socksTitle">SOCKS5 proxy</h3>
+              <div class="px-addr"><span class="net-socks" id="net-socks"></span><button type="button" class="px-copy" id="socks-copy" data-i18n="proxy.copy">Copy</button></div>
+              <div class="net-note" data-i18n="port.socksHint"></div>
+              <div class="px-hr"></div>
+              <div class="px-line">
+                <div class="net-text">
+                  <div class="net-title" data-i18n="port.title">Dynamic port</div>
+                  <div class="net-note" id="port-sub"></div>
+                </div>
+                <button type="button" class="sw" id="dyn-port-sw" role="switch" aria-checked="true" data-i18n-attr="aria-label:port.title"><span class="sw-thumb"></span></button>
+              </div>
+            </section>
+            <section class="px-card" aria-labelledby="px-exit-h">
+              <h3 class="px-h" id="px-exit-h" data-i18n="exit.title">Exit country</h3>
+              <div class="exit-dd">
+                <button type="button" class="exit-btn" id="exit-btn" aria-haspopup="listbox" aria-expanded="false"></button>
+                <div class="exit-pop" id="exit-pop" hidden>
+                  <input type="text" class="exit-search" id="exit-search" autocomplete="off" spellcheck="false" data-i18n-attr="placeholder:exit.search,aria-label:exit.search">
+                  <div class="exit-list" id="exit-list" role="listbox"></div>
+                </div>
+              </div>
+              <div class="px-notes">
+                <div class="net-sub" id="exit-sub"></div>
+                <div class="net-note" data-i18n="exit.note"></div>
+              </div>
+              <div class="px-hr"></div>
+              <div class="px-line">
+                <div class="net-text">
+                  <div class="net-title" data-i18n="proxy.isolate">Separate circuit per site</div>
+                  <div class="net-note" id="isolate-sub" data-i18n="proxy.isolateDesc"></div>
+                  <div class="net-note warn" id="isolate-pending" data-i18n="port.restart" hidden></div>
+                </div>
+                <button type="button" class="sw" id="isolate-sw" role="switch" aria-checked="false" data-i18n-attr="aria-label:proxy.isolate"><span class="sw-thumb"></span></button>
+              </div>
+            </section>
+          </div>
+          <div class="net-rules">
+            <div class="net-row">
+              <div class="net-text">
+                <div class="net-title" data-i18n="rules.title">Routing rules</div>
+                <div class="net-note" data-i18n="rules.desc"></div>
+              </div>
+              <button type="button" class="net-btn net-btn-auto" id="rule-add"><span class="net-btn-ico" aria-hidden="true">+</span><span class="net-btn-label" data-i18n="rules.add">Add rule</span></button>
+            </div>
+            <div class="rr-list" id="rules-list"></div>
+            <div class="net-rules-empty" id="rules-empty" data-i18n="rules.empty" hidden></div>
+          </div>
+        </div>
+        <div class="net-toolbar circ-toolbar" id="circ-toolbar" hidden>
+          <div class="cb-bar">
+            <div class="cb-count"><span class="cb-n" id="circ-count"></span><span class="cb-split" id="circ-split"></span></div>
+            <div class="net-note cb-note" data-i18n="circuits.renewDesc"></div>
+            <button type="button" class="net-btn" id="new-circuit-btn" data-i18n-attr="title:circuits.renewDesc"><span class="net-btn-ico" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></span><span class="net-btn-label" data-i18n="nav.newCircuit">Request new circuit</span></button>
+          </div>
+        </div>
         <pre class="log-body"   id="log-body"></pre>
         <div class="circuits-body" id="circuits-body" hidden></div>
         <div class="globe-body"    id="globe-body"    hidden>

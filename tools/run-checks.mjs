@@ -423,7 +423,7 @@ try {
   (m && m[2] === '0') ? pass(`restart ${m[1]}/${m[1]}`) : fail('restart: ' + (m ? m[0] : 'no summary'));
 } catch (e) { fail('restart — ' + ((e.stdout?.toString().match(/✗ .*/g) || [e.message.split('\n')[0]]).join(' | '))); }
 
-console.log('\n50. Copies of a message are recognised for 9 days, across a restart; non-canonical base64 is refused (needs `npm install`)');
+console.log('\n50. Copies of a message are recognised for 10 days, across a restart; non-canonical base64 is refused (needs `npm install`)');
 try {
   const out = execFileSync('node', [join(root, 'tools/dupes-test.mjs')], { stdio: 'pipe', timeout: 120000 }).toString();
   const m = out.match(/(\d+) passed, (\d+) failed/);
@@ -492,6 +492,20 @@ try {
   const m = out.match(/(\d+) passed, (\d+) failed/);
   (m && m[2] === '0') ? pass(`swarm switch ${m[1]}/${m[1]}` + (m[1] === '0' ? ' (MAILBOX_PEER_DIR not set)' : '')) : fail('swarm switch: ' + (m ? m[0] : 'no summary'));
 } catch (e) { fail('swarm switch — ' + ((e.stdout?.toString().match(/✗ .*/g) || [e.message.split('\n')[0]]).join(' | '))); }
+
+console.log('\n60. Open at startup, start minimised and the tray, with the real desktop/main.js (Electron stood in for): the login item and the Linux autostart file, closing to the tray, quitting from it, the unread dot, starts by the login (needs `npm install`)');
+try {
+  const out = execFileSync('node', [join(root, 'tools/desktop-tray-test.mjs')], { stdio: 'pipe', timeout: 600000 }).toString();
+  const m = out.match(/(\d+) passed, (\d+) failed/);
+  (m && m[2] === '0') ? pass(`startup and tray ${m[1]}/${m[1]}`) : fail('startup and tray: ' + (m ? m[0] : 'no summary'));
+} catch (e) { fail('startup and tray — ' + ((e.stdout?.toString().match(/✗ .*/g) || [e.message.split('\n')[0]]).join(' | '))); }
+
+console.log('\n61. Routing rules: what a site may be, overlaps and limits, the MapAddress lines sent to anon (nothing but clean names and a fingerprint), a relay that leaves, a country with no exit failing closed, Change exit');
+try {
+  const out = execFileSync('node', [join(root, 'tools/routing-test.mjs')], { stdio: 'pipe', timeout: 120000 }).toString();
+  const m = out.match(/(\d+) passed, (\d+) failed/);
+  (m && m[2] === '0') ? pass(`routing rules ${m[1]}/${m[1]}`) : fail('routing rules: ' + (m ? m[0] : 'no summary'));
+} catch (e) { fail('routing rules — ' + ((e.stdout?.toString().match(/✗ .*/g) || [e.message.split('\n')[0]]).join(' | '))); }
 
 console.log('\n' + (failures === 0 ? '\x1b[32m✅ ALL CHECKS PASSED\x1b[0m' : `\x1b[31m❌ ${failures} CHECK(S) FAILED\x1b[0m`) + '\n');
 process.exit(failures === 0 ? 0 : 1);

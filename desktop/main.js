@@ -12,7 +12,6 @@ const { spawn } = require('child_process');
 const DEBUG_UI = !app.isPackaged;
 if (app.isPackaged) {
   delete process.env.ANONCHAT_DEBUG;
-  delete process.env.ANONCHAT_SWARM_TEST;          // joining a mailbox peer: test runs from source only, never an installed app
   const guard = require('./debug-guard');
   const bad = guard.refusedSwitch(process.argv.slice(1)) || guard.refusedParsedSwitch(app.commandLine);
   if (bad) {
@@ -50,9 +49,103 @@ app.setPath('userData', WINDOW_DIR);
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) app.quit();
-app.on('second-instance', () => {
-  if (mainWin) { if (mainWin.isMinimized()) mainWin.restore(); mainWin.show(); mainWin.focus(); }
+// Opened again (from the menu or the launcher) while running, also while hidden in the tray: the window comes back. A second start
+// made by the login (Open at startup) while one is already running changes nothing.
+app.on('second-instance', (_e, argv) => {
+  if (Array.isArray(argv) && argv.includes('--at-login')) return;
+  showMain();
 });
+app.on('activate', () => showMain());          // macOS: a click on the Dock icon
+
+// ---- Open at startup, start minimised, the tray (1.1.1; desktop/startup.js) ----
+const startup = require('./startup');
+let desk = startup.load(DATA_ROOT, process.platform);
+// Started by the login: Windows and Linux pass --at-login (set below); macOS says so itself.
+// (macOS: read when the app is ready, below; before that it may not be known.)
+let AT_LOGIN = process.argv.includes('--at-login');
+let START_HIDDEN = AT_LOGIN && desk.openAtLogin && desk.startMinimised;
+// The backend has proved itself on the UI port (waitForReady): only then does the tray ask it anything, so the launch token never
+// goes to whatever else might hold the port first (F-7).
+let backendProven = false;
+let quitting = false;
+function showMain() {
+  if (!mainWin || mainWin.isDestroyed()) { if (splashWin && !splashWin.isDestroyed()) { try { splashWin.show(); splashWin.focus(); } catch {} } return; }
+  if (mainWin.isMinimized()) mainWin.restore();
+  mainWin.show(); mainWin.focus();
+}
+// Start with the login, or stop doing so. Windows and macOS: the system's login items. Linux: an XDG autostart file.
+const linuxCmd = () => startup.launchCommand({ execPath: process.execPath, appPath: app.getAppPath(), packaged: app.isPackaged });
+function applyLoginItem(on) {
+  const args = app.isPackaged ? ['--at-login'] : [app.getAppPath(), '--at-login'];
+  if (process.platform === 'linux') {
+    startup.setLinuxAutostart(on, { env: process.env, home: app.getPath('home'), cmd: linuxCmd() });
+  } else if (process.platform === 'win32') {
+    // named, so the uninstaller can remove the entry (build/installer.nsh)
+    app.setLoginItemSettings({ openAtLogin: on, path: process.execPath, args, name: 'AnonChat' });
+  } else {
+    app.setLoginItemSettings({ openAtLogin: on });
+  }
+}
+let tray = null, trayState = 'connecting', trayStateTimer = null;
+const TRAY_SIZE = process.platform === 'darwin' ? 18 : process.platform === 'win32' ? 16 : 24;
+function trayImage(unread) {
+  const { nativeImage } = require('electron');
+  return nativeImage.createFromPath(path.join(__dirname, 'build', 'tray', `tray${unread ? '-unread' : ''}-${TRAY_SIZE}.png`));
+}
+function trayMenu() {
+  const label = { connected: U('tray.connected', 'Connected'), connecting: U('tray.connecting', 'Connecting…'), offline: U('tray.offline', 'Offline') }[trayState];
+  return Menu.buildFromTemplate([
+    { label: U('tray.open', 'Open AnonChat'), click: () => showMain() },
+    { type: 'separator' },
+    { label: (trayState === 'connected' ? '● ' : '○ ') + label, enabled: false },
+    { type: 'separator' },
+    { label: U('tray.quit', 'Quit AnonChat'), click: () => app.quit() },
+  ]);
+}
+function updateTray() {
+  if (!tray) return;
+  try { tray.setContextMenu(trayMenu()); tray.setImage(trayImage(desk.trayUnread && _lastBadge > 0)); } catch {}
+}
+// The tray's state line: is the network ready (the backend says so; nothing else is asked). Every 20 s while the icon is there.
+function pollTrayState() {
+  if (backendGone) return setTrayState('offline');
+  if (!backendProven) return setTrayState('connecting');          // starting (or waiting for the passphrase): nothing is asked yet
+  const req = http.request({ host: '127.0.0.1', port: UI_PORT, path: '/api/net/state', method: 'GET', headers: { [UI_TOKEN_HEADER]: UI_TOKEN }, timeout: 4000 }, (r) => {
+    let b = ''; r.on('data', (x) => { b += x; });
+    r.on('end', () => { let s = 'offline'; try { s = JSON.parse(b).ready ? 'connected' : 'connecting'; } catch {} setTrayState(s); });
+    r.on('error', () => setTrayState('offline'));
+  });
+  req.on('error', () => setTrayState(backendGone ? 'offline' : 'connecting'));
+  req.on('timeout', () => req.destroy());
+  req.end();
+}
+function setTrayState(s) { if (s !== trayState) { trayState = s; updateTray(); } }
+function ensureTray() {
+  if (tray || !desk.keepInTray || !app.isReady()) return;
+  try {
+    const { Tray } = require('electron');
+    tray = new Tray(trayImage(false));
+    tray.setToolTip('AnonChat');
+    tray.on('click', () => showMain());          // Windows and Linux (where the tray reports clicks); macOS opens the menu
+    updateTray();
+    pollTrayState();
+    trayStateTimer = setInterval(pollTrayState, 20000);
+  } catch (e) { console.error('[tray] could not create the tray icon:', e && e.message); tray = null; }
+}
+function destroyTray() {
+  clearInterval(trayStateTimer); trayStateTimer = null;
+  if (tray) { try { tray.destroy(); } catch {} tray = null; }
+}
+// The first time closing the window keeps AnonChat running, say so once.
+const TRAY_TOLD = path.join(DATA_ROOT, 'tray-told');
+function toldAboutTray() {
+  if (fs.existsSync(TRAY_TOLD)) return;
+  try { fs.writeFileSync(TRAY_TOLD, '1', { mode: 0o600 }); } catch {}
+  try {
+    const { Notification } = require('electron');
+    if (Notification.isSupported()) new Notification({ title: 'AnonChat', body: U('tray.closedBody', 'AnonChat keeps running in the tray, so contacts can still reach you. Quit from the tray menu.'), silent: true }).show();
+  } catch {}
+}
 
 process.stdout.on('error', (e) => { if (e.code !== 'EIO' && e.code !== 'EPIPE') throw e; });
 
@@ -250,7 +343,7 @@ function spawnBackend(splash, dataKey) {
     backendGone = true;                 // F-7: from now on the window sends nothing (and no token) to whatever holds the port next
     // Still on the start screen: say it stopped, instead of "connecting" for the next twelve minutes.
     if (!stopping && splash && !splash.isDestroyed()) {
-      try { splash.webContents.send('backend-error', 'exit ' + (code != null ? code : sig)); } catch {}
+      try { splash.show(); splash.webContents.send('backend-error', 'exit ' + (code != null ? code : sig)); } catch {}          // also when started minimised
     }
     // Already in the window: the backend or the Anyone network program stopped on its own (start.js stops both together, so nothing is
     // ever sent through a port another program could take). Say so and quit, rather than leave a window that can do nothing.
@@ -258,6 +351,7 @@ function spawnBackend(splash, dataKey) {
       const detail = code === 7
         ? U('stopped.anon', 'The Anyone network program stopped unexpectedly. Nothing is sent until AnonChat starts again.')
         : U('stopped.other', 'AnonChat\u2019s background service stopped unexpectedly.') + ' (' + (code != null ? 'code ' + code : sig) + ')';
+      updateTray(); showMain();         // the window may be hidden in the tray: bring it back for the message
       dialog.showMessageBox(mainWin, { type: 'error', noLink: true, buttons: ['OK'], title: 'AnonChat',
         message: U('stopped.title', 'AnonChat stopped'), detail })
         .catch(() => {}).finally(() => app.quit());
@@ -315,7 +409,7 @@ function createSplash() {
     width: 460, height: 320,
     resizable: false, frame: false, center: true,
     show: false,
-    backgroundColor: '#1A1A1A',
+    backgroundColor: savedUiTheme() === 'light' ? '#F3F4F6' : '#1B1C1F',
     webPreferences: {
       preload: path.join(__dirname, 'preload-splash.js'),
       spellcheck: SPELLCHECK,
@@ -325,7 +419,7 @@ function createSplash() {
     },
   });
   const lang = savedUiLang();
-  splashWin.loadFile(path.join(__dirname, 'splash', 'index.html'), lang ? { query: { lang } } : undefined);
+  splashWin.loadFile(path.join(__dirname, 'splash', 'index.html'), { query: { ...(lang ? { lang } : {}), theme: savedUiTheme() } });
   splashWin.once('ready-to-show', () => {
     try {
       const { screen } = require('electron');
@@ -334,7 +428,7 @@ function createSplash() {
       const [w, h] = splashWin.getSize();
       splashWin.setPosition(Math.round(wa.x + (wa.width - w) / 2), Math.round(wa.y + (wa.height - h) / 2));
     } catch { try { splashWin.center(); } catch {} }
-    splashWin.show();
+    if (!START_HIDDEN) splashWin.show();
   });
   return splashWin;
 }
@@ -345,7 +439,7 @@ function createMain() {
     minWidth: 800, minHeight: 460,                 // below 760 px the stylesheet hides the whole left panel (contacts, network, settings)
     center: true,
     show: false,
-    backgroundColor: '#1A1A1A',
+    backgroundColor: savedUiTheme() === 'light' ? '#F6F7F9' : '#1A1A1A',
     icon: path.join(__dirname, 'build', 'icons', '512x512.png'),
     title: 'AnonChat',
     webPreferences: {
@@ -371,8 +465,19 @@ function createMain() {
   mainWin.on('focus', clearNotices);
   mainWin.once('ready-to-show', () => {
     mainWin.center();
+    // Opened by the login with "Start minimised": stays in the tray, or (without the tray) starts minimised in the taskbar
+    if (START_HIDDEN) { if (!tray) { mainWin.showInactive(); mainWin.minimize(); } return; }
     mainWin.show();
     mainWin.focus();
+  });
+  // Windows logoff or shutdown: the window is told (session-end is a window event there), so drops due at mailboxes get their 5 s
+  mainWin.on('session-end', () => { quitting = true; flushMailboxDrops(5000).catch(() => {}); });
+  // "Keep running in the tray": closing the window hides it; AnonChat stays reachable. Quit (tray menu, Cmd+Q, logoff) really quits.
+  mainWin.on('close', (e) => {
+    if (quitting || !tray || !desk.keepInTray) return;
+    e.preventDefault();
+    mainWin.hide();
+    toldAboutTray();
   });
 
   // Always log renderer failures so a crash on boot can be diagnosed. DevTools is not opened here because it masks GPU/timing races.
@@ -413,11 +518,18 @@ function unreadDotImage() {
 // The language chosen in the app (Settings → Language) and the words for the dialogs shown from here, sent by the window. The language
 // code alone is kept (DATA_ROOT/ui-lang, two letters) so the start screen, shown before anything is unlocked, uses it too.
 const UI_LANG_FILE = path.join(DATA_ROOT, 'ui-lang');
+// The theme chosen in the app (light or dark, nothing secret), so the splash shown before unlocking matches it.
+const UI_THEME_FILE = path.join(DATA_ROOT, 'ui-theme');
+function savedUiTheme() { try { return fs.readFileSync(UI_THEME_FILE, 'utf8').trim() === 'light' ? 'light' : 'dark'; } catch { return 'dark'; } }
 let uiStrings = {};
 const U = (k, fallback) => (typeof uiStrings[k] === 'string' ? uiStrings[k] : fallback);
 function savedUiLang() {
   try { const v = fs.readFileSync(UI_LANG_FILE, 'utf8').trim(); return /^[a-z]{2}$/.test(v) ? v : null; } catch { return null; }
 }
+ipcMain.on('ui_theme', (evt, theme) => {
+  if (!mainWin || evt.sender !== mainWin.webContents || (theme !== 'light' && theme !== 'dark') || theme === savedUiTheme()) return;
+  try { fs.mkdirSync(DATA_ROOT, { recursive: true }); fs.writeFileSync(UI_THEME_FILE, theme); } catch {}
+});
 ipcMain.on('ui_language', (evt, data) => {
   if (!mainWin || evt.sender !== mainWin.webContents || !data || typeof data !== 'object') return;
   const next = {};
@@ -425,6 +537,7 @@ ipcMain.on('ui_language', (evt, data) => {
     for (const [k, v] of Object.entries(data.strings)) if (/^[a-z.]{1,40}$/i.test(k) && typeof v === 'string' && v.length < 600) next[k] = v;
   }
   uiStrings = next;
+  updateTray();                               // the tray menu in the new language
   if (typeof data.lang === 'string' && /^[a-z]{2}$/.test(data.lang) && data.lang !== savedUiLang()) {
     try { fs.mkdirSync(DATA_ROOT, { recursive: true }); fs.writeFileSync(UI_LANG_FILE, data.lang); } catch {}
   }
@@ -452,6 +565,7 @@ ipcMain.on('set_unread_count', (evt, n) => {
   if (!mainWin || evt.sender !== mainWin.webContents) return;
   const count = Number.isInteger(n) && n >= 0 && n < 100000 ? n : 0;
   _lastBadge = count;
+  if (tray && desk.trayUnread) { try { tray.setImage(trayImage(count > 0)); } catch {} }
   // macOS: a number on the dock icon. Windows: a dot on the taskbar icon. Linux: a number on the launcher icon where the dock shows
   // one (above), and the window title ("(3) AnonChat") everywhere.
   if (process.platform === 'darwin') { try { app.setBadgeCount(count); } catch {} }
@@ -552,6 +666,9 @@ function removeAfterExit(dirs, relaunch = null) {
 // stopped, the data folder removed. Returns what couldn't be removed while running (Windows keeps Chromium's files locked).
 async function eraseData() {
   erasing = true;
+  // the settings go with the data folder: the login item and the tray icon go too
+  try { applyLoginItem(false); } catch {}
+  destroyTray();
   for (const w of BrowserWindow.getAllWindows()) { try { w.hide(); } catch {} }
   try { await session.defaultSession.clearStorageData(); } catch {}
   try { await session.defaultSession.clearCache(); } catch {}
@@ -622,7 +739,7 @@ ipcMain.handle('erase_for_restore', async (evt, args) => {
   const relaunch = { args: process.argv.slice(1), env: { ANONCHAT_RESTORE_FILE: filePath } };
   if (left.length) { removeAfterExit(left, relaunch); app.exit(0); return { ok: true }; }
   process.env.ANONCHAT_RESTORE_FILE = filePath;
-  app.relaunch();
+  app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--at-login') });          // a restart is never "opened by the login"
   app.exit(0);
   return { ok: true };
 });
@@ -643,7 +760,7 @@ ipcMain.handle('relaunch_app', async (evt) => {
   for (const w of BrowserWindow.getAllWindows()) { try { w.hide(); } catch {} }
   await stopBackend();
   backendStopped = true;
-  app.relaunch();
+  app.relaunch({ args: process.argv.slice(1).filter((a) => a !== '--at-login') });          // a restart is never "opened by the login"
   app.exit(0);
   return true;
 });
@@ -711,7 +828,7 @@ async function askSplash(splash, step) {
   await splashLoaded(splash);
   if (splash.isDestroyed()) throw new Error('start screen closed');
   try { splash.setSize(460, step.mode === 'choose' ? 470 : 400); splash.center(); } catch {}
-  try { splash.focus(); } catch {}
+  try { if (!splash.isVisible()) splash.show(); splash.focus(); } catch {}          // started minimised: shown when it must ask
   return new Promise((resolve) => { _promptReply = resolve; splash.webContents.send('key-prompt', step); });
 }
 ipcMain.handle('key-submit', (evt, data) => {
@@ -785,6 +902,7 @@ async function keyFailure(splash, reason) {
 }
 // "Start over" from the start screen: nothing is running yet, so the folder can go now (Chromium's own files are removed after exit).
 async function eraseBeforeStart() {
+  try { applyLoginItem(false); } catch {}          // nothing left that would start an erased AnonChat at the next login
   const dirs = eraseTargets();
   for (const d of dirs) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 2 }); } catch {} }
   removeAfterExit(dirs.filter((d) => fs.existsSync(d)));
@@ -793,6 +911,21 @@ async function eraseBeforeStart() {
 
 // For the window: how the data key is kept, and the window's share of it. Only the main window, only from our own page.
 function fromMainWindow(evt) { return mainWin && !mainWin.isDestroyed() && evt.sender === mainWin.webContents; }
+// Settings → Startup and tray. The window reads and changes four switches; only true/false for known keys is taken.
+ipcMain.handle('desktop_prefs', (evt) => {
+  if (!fromMainWindow(evt)) return null;
+  return { prefs: desk, platform: process.platform };
+});
+ipcMain.handle('desktop_prefs_set', (evt, change) => {
+  if (!fromMainWindow(evt)) return null;
+  const next = startup.patch(desk, change, process.platform);
+  try {
+    if (next.openAtLogin !== desk.openAtLogin) applyLoginItem(next.openAtLogin);
+  } catch (e) { console.error('[startup] login item:', e && e.message); return { prefs: desk, platform: process.platform, error: 'login-item' }; }
+  try { desk = startup.save(DATA_ROOT, next, process.platform); } catch { desk = next; }
+  if (desk.keepInTray) { ensureTray(); updateTray(); } else destroyTray();
+  return { prefs: desk, platform: process.platform };
+});
 ipcMain.handle('security_info', async (evt) => {
   if (!fromMainWindow(evt) || !DATA_KEY) return null;
   return {
@@ -856,6 +989,22 @@ app.whenReady().then(async () => {
   try { session.defaultSession.setSpellCheckerDictionaryDownloadURL('http://127.0.0.1:9/'); } catch {}
   if (!SPELLCHECK) { try { session.defaultSession.setSpellCheckerEnabled(false); } catch {} }
   if (!gotLock) return;
+  // The tray icon first (it can bring back the start screen), and the login item kept pointing at this copy of the app
+  if (process.platform === 'darwin' && !AT_LOGIN) {
+    try { AT_LOGIN = !!app.getLoginItemSettings().wasOpenedAtLogin; } catch {}
+    START_HIDDEN = AT_LOGIN && desk.openAtLogin && desk.startMinimised;
+  }
+  ensureTray();
+  // Linux: the autostart file follows this copy of the app if it moved. Removed in the desktop's own startup settings: that choice
+  // wins, and the setting here is turned off. (Windows and macOS keep their login items themselves: nothing is rewritten, so a
+  // "Disable" in Task Manager or System Settings stays.)
+  if (desk.openAtLogin && process.platform === 'linux') {
+    try {
+      const now = startup.readLinuxAutostart({ env: process.env, home: app.getPath('home') });
+      if (now === null) desk = startup.save(DATA_ROOT, { ...desk, openAtLogin: false }, process.platform);
+      else if (now !== startup.desktopEntry(linuxCmd())) applyLoginItem(true);
+    } catch (e) { console.error('[startup] could not check the autostart file:', e && e.message); }
+  }
   // Windows shows notifications only for an app with an identity; the installer registers this one (build.appId).
   if (process.platform === 'win32') { try { app.setAppUserModelId('network.anyone.anonchat'); } catch {} }
   installMacMenu();
@@ -899,7 +1048,7 @@ app.whenReady().then(async () => {
             defaultId: 0, cancelId: 0, noLink: true,
             title: U('link.title', 'Open in your browser?'),
             message: U('link.message', 'This link opens in your default browser, outside AnonChat.'),
-            detail: U('link.detail', 'If your browser uses the SOCKS5 proxy shown in AnonChat\u2019s Circuits tab, the connection goes through the Anyone network. If it doesn\u2019t, the connection is made directly and the site can see your IP address.') + '\n\n' + url.slice(0, 200),
+            detail: U('link.detail', 'If your browser uses the SOCKS5 proxy shown in AnonChat\u2019s Proxy tab, the connection goes through the Anyone network. If it doesn\u2019t, the connection is made directly and the site can see your IP address.') + '\n\n' + url.slice(0, 200),
           }).then(({ response }) => { if (response === 1) shell.openExternal(url); }).catch(() => {});
         }
       } catch {}
@@ -917,12 +1066,14 @@ app.whenReady().then(async () => {
   try { spawnBackend(splash, dataKey); }
   catch (e) {
     console.error('Failed to spawn backend:', e);
-    try { if (splash && !splash.isDestroyed()) splash.webContents.send('backend-error', String(e?.message || e)); } catch {}
+    try { if (splash && !splash.isDestroyed()) { splash.show(); splash.webContents.send('backend-error', String(e?.message || e)); } } catch {}
     return;
   }
 
   waitForReady(splash,
 () => {
+      backendProven = true;
+      pollTrayState();
       createMain();
       if (splash && !splash.isDestroyed()) {
         try { if (splash && !splash.isDestroyed()) splash.webContents.send('backend-ready'); } catch {}
@@ -931,7 +1082,7 @@ app.whenReady().then(async () => {
       }
     },
 () => {
-      if (splash && !splash.isDestroyed()) try { splash.webContents.send('backend-timeout'); } catch {}
+      if (splash && !splash.isDestroyed()) try { splash.show(); splash.webContents.send('backend-timeout'); } catch {}          // shown also when started minimised
     },
   );
 });
@@ -941,6 +1092,7 @@ app.on('window-all-closed', () => app.quit());
 // Quit only after the backend has really stopped: the first request is held back (windows hidden) and quit is requested again afterwards.
 let backendStopped = false;
 app.on('before-quit', (e) => {
+  quitting = true;
   if (_lastBadge) { _lastBadge = 0; linuxBadge(0, true); }      // the dock would otherwise keep showing the last count
   clearNotices();
   if (backendStopped) return;
