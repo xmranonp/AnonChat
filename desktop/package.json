@@ -25,6 +25,9 @@
     "electron": "45.6.1",
     "electron-builder": "^26.15.4"
   },
+  "overrides": {
+    "tar": "^8.0.2"
+  },
   "build": {
     "appId": "network.anyone.anonchat",
     "productName": "AnonChat",
