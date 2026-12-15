@@ -497,7 +497,7 @@ console.log('\n60. Open at startup, start minimised and the tray, with the real 
 try {
   const out = execFileSync('node', [join(root, 'tools/desktop-tray-test.mjs')], { stdio: 'pipe', timeout: 600000 }).toString();
   const m = out.match(/(\d+) passed, (\d+) failed/);
-  (m && m[2] === '0') ? pass(`startup and tray ${m[1]}/${m[1]}`) : fail('startup and tray: ' + (m ? m[0] : 'no summary'));
+  (m && m[2] === '0') ? pass(out.includes('skipped on this OS') ? 'startup and tray (skipped on this OS)' : `startup and tray ${m[1]}/${m[1]}`) : fail('startup and tray: ' + (m ? m[0] : 'no summary'));
 } catch (e) { fail('startup and tray — ' + ((e.stdout?.toString().match(/✗ .*/g) || [e.message.split('\n')[0]]).join(' | '))); }
 
 console.log('\n61. Routing rules: what a site may be, overlaps and limits, the MapAddress lines sent to anon (nothing but clean names and a fingerprint), a relay that leaves, a country with no exit failing closed, Change exit');
@@ -506,6 +506,13 @@ try {
   const m = out.match(/(\d+) passed, (\d+) failed/);
   (m && m[2] === '0') ? pass(`routing rules ${m[1]}/${m[1]}`) : fail('routing rules: ' + (m ? m[0] : 'no summary'));
 } catch (e) { fail('routing rules — ' + ((e.stdout?.toString().match(/✗ .*/g) || [e.message.split('\n')[0]]).join(' | '))); }
+
+console.log('\n62. A typed .anyone address checked as anon 0.4.11.0 checks it: anon\'s own test addresses, a typo, another version, a small-order key; Add contact and a mailbox peer refuse them at once with the reason, nothing sent to the network; the tests\' made-up addresses only outside the installed app (needs `npm install`)');
+try {
+  const out = execFileSync('node', [join(root, 'tools/address-check-test.mjs')], { stdio: 'pipe', timeout: 120000 }).toString();
+  const m = out.match(/(\d+) passed, (\d+) failed/);
+  (m && m[2] === '0') ? pass(`address check ${m[1]}/${m[1]}`) : fail('address check: ' + (m ? m[0] : 'no summary'));
+} catch (e) { fail('address check — ' + ((e.stdout?.toString().match(/✗ .*/g) || [e.message.split('\n')[0]]).join(' | '))); }
 
 console.log('\n' + (failures === 0 ? '\x1b[32m✅ ALL CHECKS PASSED\x1b[0m' : `\x1b[31m❌ ${failures} CHECK(S) FAILED\x1b[0m`) + '\n');
 process.exit(failures === 0 ? 0 : 1);

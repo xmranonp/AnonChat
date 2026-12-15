@@ -2095,6 +2095,17 @@ function ensureStampKey(holder) {
   return _stampChain;
 }
 
+// Why the backend turned down a typed address (lib/anyoneaddr.js): its shape, a typo (the checksum), or an altered form of a real
+// address (another version, or a key with a small-order part) that the network refuses.
+function addrProblemText(why) {
+  return t(why === 'checksum' ? 'addr.bad.checksum' : why === 'version' || why === 'key' ? 'addr.bad.variant' : 'addr.bad.shape');
+}
+// The address field outlined (and marked for screen readers, pointing at the message that says why) until it is changed.
+function markInvalid(input, on, msgId) {
+  input.classList.toggle('invalid', on);
+  if (on) { input.setAttribute('aria-invalid', 'true'); if (msgId) input.setAttribute('aria-describedby', msgId); }
+  else { input.removeAttribute('aria-invalid'); input.removeAttribute('aria-describedby'); }
+}
 async function addContact(petname, address) {
   const clean = address.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/+$/, '');
   if (myAddress && clean === myAddress) throw shownError(t('contacts.ownAddress'));
@@ -2106,6 +2117,7 @@ async function addContact(petname, address) {
     if (e.error === 'own_address') throw shownError(t('contacts.ownAddress'));
     if (e.error === 'already_contact') { await loadContacts(); throw shownError(t('contacts.exists', { name: contactByAddress(clean)?.petname || shortAddr(clean) })); }
     if (e.error === 'key_mismatch') throw shownError(t('contacts.keyMismatch'));
+    if (e.error === 'bad_address') throw Object.assign(shownError(addrProblemText(e.why)), { field: 'address' });
     throw new Error(e.error || 'could not add contact');
   }
   // Adding someone again after removing them: the session kept from before is set aside, so the first message carries a new handshake.
@@ -2292,6 +2304,13 @@ async function acceptRequest(addr, petname) {
     toast(t('req.forged'), 8000);
     renderRequests(); renderConversation();
     return { error: 'forged' };
+  }
+  // An address the network refuses (an altered form of a real one): it can never be answered, so the request goes.
+  if (res && res.status === 400 && data.error === 'bad_address') {
+    forgetRequest(addr, { keepSession: false });
+    toast(t('req.badAddress'), 8000);
+    renderRequests(); renderConversation();
+    return { error: 'bad-address' };
   }
   if (!res || !res.ok) return { error: 'offline' };
   await loadContacts();                  // absorbs the request into a normal chat
@@ -2742,7 +2761,8 @@ async function renderSwarmSettings(box) {
     const addr = el('input', { type: 'text', className: 'set-input', id: switchFrom ? 'swarm-switch-addr' : 'swarm-join-addr', placeholder: t('swarm.addrPh'), spellcheck: false, autocomplete: 'off' });
     const inv = el('input', { type: 'text', className: 'set-input', id: switchFrom ? 'swarm-switch-invite' : 'swarm-join-invite', placeholder: t('swarm.invitePh'), spellcheck: false, autocomplete: 'off' });
     const go = el('button', { type: 'button', className: 'set-pill', id: switchFrom ? 'swarm-switch-btn' : 'swarm-join-btn', textContent: switchFrom ? t('swarm.switchBtn') : t('swarm.join') });
-    const msg = el('div', { className: 'set-desc', id: switchFrom ? 'swarm-switch-msg' : 'swarm-join-msg' });
+    const msg = el('div', { className: 'set-desc', id: switchFrom ? 'swarm-switch-msg' : 'swarm-join-msg', role: 'status' });
+    addr.addEventListener('input', () => { if (addr.classList.contains('invalid')) { markInvalid(addr, false); msg.textContent = ''; } });
     go.onclick = async () => {
       go.disabled = true; msg.textContent = switchFrom ? t('swarm.switching') : t('swarm.joining');
       try {
@@ -2751,6 +2771,7 @@ async function renderSwarmSettings(box) {
         // no route to the peer yet: the app keeps trying and finishes by itself (the peer is listed as joining meanwhile)
         if (r.status === 202 && j.pending) { msg.textContent = t('swarm.pending'); setTimeout(() => renderSwarmSettings(box), 2500); return; }
         if (!r.ok && j.error === 'cancelled') { renderSwarmSettings(box); return; }          // the person cancelled it meanwhile: nothing to say
+        if (!r.ok && j.error === 'bad-address' && j.why) { msg.textContent = addrProblemText(j.why); markInvalid(addr, true, msg.id); go.disabled = false; return; }
         if (!r.ok) { const k = SWARM_JOIN_ERRORS.includes(j.error) ? j.error : 'failed'; msg.textContent = t('swarm.err.' + k); go.disabled = false; return; }
         renderSwarmSettings(box);
       } catch { msg.textContent = t('swarm.err.failed'); go.disabled = false; }
@@ -5359,6 +5380,12 @@ function refreshRecentRow() {
 
 function getClockFormat() { return localStorage.getItem('anyonechat.clockFormat') || '12'; }
 function formatTime(ts) { return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: getClockFormat() !== '24' }); }
+// A date and a time ("Dec 14, 2026, 19:59", "2026年12月14日 19:59"), both in the app's language and with its clock setting: for things
+// that last days (a routing rule's exit), where the time alone is ambiguous.
+function formatDateTime(ts) {
+  const d = new Date(ts), o = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: getClockFormat() === '24' ? 'h23' : 'h12' };
+  try { return new Intl.DateTimeFormat(getLang(), o).format(d); } catch { return d.toLocaleString(); }
+}
 function formatBytes(n) { if (n == null) return ''; if (n < 1024) return n + ' B'; if (n < 1024 ** 2) return (n / 1024).toFixed(1) + ' KB'; if (n < 1024 ** 3) return (n / 1024 ** 2).toFixed(1) + ' MB'; return (n / 1024 ** 3).toFixed(1) + ' GB'; }
 
 const DL_ICON = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`;
@@ -5626,7 +5653,7 @@ function closeSearchOverlay() {
 // Add contact, optionally filled in (from a group's member list): the address is set, the suggested name can be changed.
 function openAddContact(prefill) {
   const dialog = $('#add-dialog');
-  $('#add-status').textContent = '';
+  $('#add-status').textContent = ''; markInvalid($('#in-address'), false);
   if (prefill) { $('#in-address').value = prefill.address || ''; $('#in-petname').value = prefill.petname || ''; }
   dialog.showModal();
   const name = $('#in-petname'); name.focus(); if (prefill) name.select();
@@ -5636,13 +5663,18 @@ function wireAddContact() {
   $('#add-contact-btn').onclick = () => openAddContact();
   $('#requests-btn').onclick = () => openRequestPanel();
   $('#add-cancel').onclick = () => dialog.close();
+  $('#in-address').addEventListener('input', () => { if ($('#in-address').classList.contains('invalid')) { markInvalid($('#in-address'), false); $('#add-status').textContent = ''; } });          // being corrected
   $('#add-confirm').onclick = async e => {
     e.preventDefault();
     const petname = $('#in-petname').value.trim(), address = $('#in-address').value.trim();
     if (!petname || !address) return;
     $('#add-confirm').disabled = true; $('#add-status').classList.remove('ok'); $('#add-status').textContent = t('contacts.adding');
+    markInvalid($('#in-address'), false);
     try { await addContact(petname, address); dialog.close(); $('#in-petname').value = ''; $('#in-address').value = ''; $('#add-status').textContent = ''; toast(t('toast.contactAdded')); }
-    catch (err) { $('#add-status').textContent = err && err.i18n ? err.message : t('toast.contactFail'); }
+    catch (err) {
+      $('#add-status').textContent = err && err.i18n ? err.message : t('toast.contactFail');
+      if (err && err.field === 'address') markInvalid($('#in-address'), true, 'add-status');
+    }
     finally { $('#add-confirm').disabled = false; }
   };
 }
@@ -6131,7 +6163,7 @@ function initLogPanel() {
       else if (r.error === 'no-exits') { via.textContent = t('rules.noExits', { name: isRegion(r.exit) ? t('region.' + regionShort(r.exit)) : countryName(r.exit) }); via.classList.add('warn'); }
       else if (!r.relay) via.textContent = t('rules.waiting');
       else {
-        via.append(document.createTextNode(t('rules.exitNow', { relay: r.relay.nick || '?', cc: r.relay.cc || '?', time: formatTime(r.relay.since) }) + ' · '));
+        via.append(document.createTextNode(t('rules.exitNow', { relay: r.relay.nick || '?', cc: r.relay.cc || '?', when: formatDateTime(r.relay.since) }) + ' · '));
         const ch = el('button', { type: 'button', className: 'rr-link', textContent: t('rules.change') });
         ch.onclick = async () => {
           ch.disabled = true;

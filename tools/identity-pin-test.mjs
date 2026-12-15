@@ -51,6 +51,7 @@ function encodeFrame(kind, meta, payload) {
 // The network: what each .anyone address answers to /api/identity. Only the real owner of an address can answer for it.
 const NET = new Map();
 const OFFLINE = new Set();
+const REFUSED = new Set();          // addresses the backend refuses as the network would (lib/anyoneaddr.js)
 
 async function makeParty(name, address) {
   const ikKp = await crypto.subtle.generateKey(EC, true, ['deriveBits']);
@@ -71,6 +72,7 @@ async function makeParty(name, address) {
   const fakeFetch = async (url, opts = {}) => {
     const body = opts.body ? JSON.parse(opts.body) : {};
     if (url === '/api/contacts' && opts.method === 'POST') {
+      if (REFUSED.has(body.address)) return reply(400, { error: 'bad_address', why: 'version' });
       const peer = NET.get(body.address);
       if (!peer || OFFLINE.has(body.address)) return reply(502, { error: 'could not reach' });
       const card = peer.card();
@@ -238,6 +240,17 @@ console.log('4. Forged request: Eve claims to be Bob');
   ok('the real Bob can still send a request afterwards', (await receive(alice, real)) === 'ok' && alice.requests[B]?.items[0]?.text === 'the real bob');
   await alice.acceptRequest(B, 'Bob');
   ok('and it can be accepted', alice.contacts.some((c) => c.address === B) && texts(alice, B).includes('the real bob'));
+}
+
+console.log('4b. A request from an address the network refuses (an altered form of a real one, 1.1.2)');
+{
+  const [alice, , eve] = await fresh();
+  REFUSED.add(B);
+  await receive(alice, await send(eve, alice.card(), B, 'from an altered address'));
+  const r = await alice.acceptRequest(B, 'Bob');
+  ok('Accept deletes it and says why, instead of “can’t be reached, try again later”', r.error === 'bad-address' && !alice.requests[B] && !alice.sessions.has(B)
+    && !alice.contacts.length && alice.toasts.includes('req.badAddress'), JSON.stringify(r) + ' ' + alice.toasts.join());
+  REFUSED.delete(B);
 }
 
 console.log('5. Impostor request pending, then the real contact is added by hand');

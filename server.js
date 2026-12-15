@@ -13,6 +13,7 @@ const { WebSocketServer } = require('ws');
 
 const store = require('./lib/store');
 const sealed = require('./lib/sealed');
+const anyoneaddr = require('./lib/anyoneaddr');
 const http = require('http');
 const rl    = require('./lib/ratelimit');
 const pow   = require('./lib/pow');
@@ -1113,9 +1114,9 @@ ui.post('/api/contacts', async (req, res) => {
   const { petname, address, expectIk } = req.body || {};
   if (!petname || !address) return res.status(400).json({ error: 'petname and address required' });
   const addr = cleanAddr(address);
-  if (!isValidAddr(addr)) {
-    return res.status(400).json({ error: 'invalid .anyone address (expected 56 base32 chars + .anyone)' });
-  }
+  // Checked as the network program checks it, so a wrong address is turned down at once, with the reason, not after a long wait
+  const why = anyoneaddr.refusal(addr);
+  if (why) return res.status(400).json({ error: 'bad_address', why });
   if (addr === myAddress()) return res.status(400).json({ error: 'own_address' });   // pasted by mistake: messages to it go nowhere
   // Someone already in the contacts is never added again: adding fetches the keys their address serves now, and saving those over the
   // ones kept since they were added would accept a change of keys without a word. To start over with someone, remove them first.

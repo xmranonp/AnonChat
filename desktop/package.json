@@ -1,13 +1,16 @@
 {
   "name": "anonchat-desktop",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "AnonChat desktop launcher (Electron)",
   "main": "main.js",
   "desktopName": "anonchat.desktop",
   "author": "xmranonp <xmranonp@users.noreply.github.com>",
   "homepage": "https://github.com/xmranonp/AnonChat",
-  "repository": { "type": "git", "url": "git+https://github.com/xmranonp/AnonChat.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xmranonp/AnonChat.git"
+  },
   "scripts": {
     "start": "electron .",
     "start:nosandbox": "ELECTRON_DISABLE_SANDBOX=1 electron . --no-sandbox",
@@ -22,7 +25,7 @@
     "build:mac": "electron-builder --mac"
   },
   "devDependencies": {
-    "electron": "45.6.1",
+    "electron": "45.7.0",
     "electron-builder": "^26.15.4"
   },
   "overrides": {

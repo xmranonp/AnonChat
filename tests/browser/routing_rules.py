@@ -2,7 +2,7 @@
 add a rule from the dialog with the country picker; it shows its name, exit and sites and "Choosing an exit…"; bad input is refused
 in the dialog with the reason (an IP address, a site already in another rule, no name, no exit); edit; switch off and on; delete
 after the confirmation; kept across a reload; the texts follow the language."""
-import sys, os, json
+import sys, os, json, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import harness as H
 import _args
@@ -72,9 +72,20 @@ try:
         H.check('the backend keeps the rule as names; no relay fingerprint shown to the window', api['rules'][0]['sites'] == ['www.example-tv.com', 'cdn.example-tv.net'] and 'fp' not in json.dumps(api), api)
         pg.reload(); H.unlock(pg); pg.wait_for_timeout(800); pg.click('#logs-btn'); pg.click('.log-tab[data-tab="proxy"]'); pg.wait_for_timeout(800)
         H.check('kept across a reload', 'Streaming' in card())
+        # an exit chosen days ago: the card says on which day, not only the time (1.1.2)
+        since = int(datetime.datetime(2025, 12, 14, 19, 59).timestamp() * 1000)
+        def with_relay(route):
+            resp = route.fetch(); j = resp.json()
+            for r in j.get('rules', []): r['relay'] = {'nick': 'AnonRelay8', 'cc': 'HK', 'since': since}
+            route.fulfill(response=resp, json=j)
+        pg.route('**/api/routing', with_relay)
+        pg.reload(); H.unlock(pg); pg.wait_for_timeout(800); pg.click('#logs-btn'); pg.click('.log-tab[data-tab="proxy"]'); pg.wait_for_timeout(800)
+        via = pg.text_content('#rules-list .rr .rr-via')
+        H.check('the exit in force: its relay and since when, with the date (not the time alone)', 'Exit now: AnonRelay8 (HK) · since Dec 14, 2025, ' in via and ('19:59' in via or '07:59 PM' in via or '7:59 PM' in via), via)
+        pg.screenshot(path=OUT + '/rules-exit-date.png')
         pg.evaluate("localStorage.setItem('anyonechat.lang', 'es')"); pg.reload(); H.unlock(pg); pg.wait_for_timeout(800)
         pg.click('#logs-btn'); pg.click('.log-tab[data-tab="proxy"]'); pg.wait_for_timeout(800)
-        H.check('in Spanish', 'Eligiendo una salida' in card() and 'Reglas de enrutamiento' in pg.text_content('.net-rules'), card())
+        H.check('in Spanish', 'Salida actual: AnonRelay8 (HK) · desde el 14 ' in card() and '2025' in card() and 'Reglas de enrutamiento' in pg.text_content('.net-rules'), card())
         b.close()
 finally:
     net.close()

@@ -14,6 +14,9 @@ const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SELF = fileURLToPath(import.meta.url);
 let pass = 0, fail = 0;
+// The staging uses a shell script for anon, a symlinked node and POSIX paths: Linux only. The app's Windows and macOS login items are
+// covered on Linux through the calls main.js makes; the Windows and macOS builds are tried by hand.
+if (process.platform !== 'linux' && process.argv[2] !== 'child') { console.log('skipped on this OS (Linux only)\n0 passed, 0 failed'); process.exit(0); }
 const ok = (name, cond, extra) => { if (cond) { pass++; console.log('  ✓ ' + name); } else { fail++; console.log('  ✗ ' + name + (extra !== undefined ? '  ' + JSON.stringify(extra) : '')); } };
 
 // ---------------------------------------------------------------- one case, in a child process

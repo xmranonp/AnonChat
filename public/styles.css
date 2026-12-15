@@ -600,6 +600,8 @@ dialog#new-group-dialog::backdrop { background: rgba(6, 9, 12, 0.62); backdrop-f
 .field textarea:focus { outline: none; border-color: var(--signal); box-shadow: var(--ring); }
 #add-status { padding: 0 24px; font-size: 12px; color: var(--err); min-height: 18px; }
 #add-status.ok { color: var(--ok); }
+/* An address the backend turned down (lib/anyoneaddr.js): outlined until it is changed */
+#in-address.invalid, .swarm-join .set-input.invalid { border-color: var(--err); box-shadow: 0 0 0 3px color-mix(in srgb, var(--err) 20%, transparent); }
 #name-form { margin: 0; }
 #name-status { padding: 0 24px; font-size: 12px; color: var(--err); min-height: 18px; }
 #name-status.busy { color: var(--text-dim); }
