@@ -8,7 +8,7 @@
 No. Your identity is your `.anyone` address, created on your computer at the first start. There are no accounts and no central servers.
 
 **How do I add a contact?**
-Exchange `.anyone` addresses outside the app (in person or over another secure channel) and add the contact by address. Your app fetches their keys from their own address and pins them. Compare **safety numbers** (the shield in the chat) to be sure no one is in the middle.
+Exchange `.anyone` addresses outside the app (in person or over another secure channel) and add the contact by address. AnonChat checks the address as the network does: a typo, or an altered form of a real address, is turned down at once with the reason. Your app then fetches their keys from their own address and pins them. Compare **safety numbers** (the shield in the chat) to be sure no one is in the middle.
 
 **Who can write to me?**
 Your contacts, and anyone who knows your address as a **message request** (Settings → Message requests; on by default). Requests wait behind the inbox button: text stays hidden until you open one, and you can Accept, Delete or Block. A request is marked *Not verified yet*; Accept checks the address against the keys it serves, and a forged request is deleted. Members of a group you are in can write to you in that group without being contacts.
@@ -68,10 +68,13 @@ Yes: the backend, `anon` and the proxy stop with it. Only one copy of the app ru
 ## Messages and delivery
 
 **Can I message someone who's offline?**
-Yes. If they use a mailbox (below), it waits there for them. Otherwise your message waits in a local queue and is retried about every 15 seconds for 1, 12 or 24 hours (per chat, 24 by default). **Your app must be running to deliver**, and the two of you must be online together at least once within that time. After that it is marked as not delivered.
+Yes. If they use a mailbox (below), it waits there for them. Otherwise your message waits in a local queue and is retried about every 15 seconds for 1 hour to 7 days (per chat, 24 hours by default). **Your app must be running to deliver**, and the two of you must be online together at least once within that time. After that it is marked as not delivered.
 
 **What is a mailbox?**
 A volunteer mailbox peer that keeps end-to-end encrypted messages for you while your app is closed; the peer can't read them. To get one, ask a peer's operator for an invite, then join in **Settings → Mailbox swarm** with the peer's `.anyone` address and the invite (up to 4 peers). Your contacts' apps learn about it by themselves: messages they send you while you're away show 📮 for them and turn ✓ once your app collects them. Missed calls are kept too. **Turn off** in the same place goes back to direct delivery.
+
+**Can I run a mailbox peer?**
+Yes, on a small Ubuntu 22.04 or 24.04 server (x86-64 or ARM64; 1 CPU core, 1 GB of memory, about 8 GB of free disk, no open port) with Anyone's `anon` package installed. The code, signed releases and a short guide are at [xmranonp/anonchat-mailbox-peer](https://github.com/xmranonp/anonchat-mailbox-peer).
 
 **A message shows ⏳.**
 The contact isn't reachable right now; the message is queued and will go out by itself. In a group, ⏳ shows until every member has received it. To see why, open the network panel (antenna button) → **Status**: lines marked `[AnonChat]` say what happened on the last tries.

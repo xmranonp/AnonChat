@@ -30,11 +30,12 @@ A desktop messenger that sends every message over **Anyone Protocol** hidden ser
 - 1:1 chats, groups of up to 10, replies, reactions, disappearing messages, read receipts (opt-in).
 - Voice messages (1 minute), files, images and video (5 MB), encrypted voice calls inside the Anyone network.
 - Offline delivery: messages wait on your computer and go out when the contact is back (1 hour to 7 days, per chat; 24 hours by default).
+- Mailboxes: volunteer mailbox peers keep messages sent to you, sealed, while your app is closed; they can't read them. You can run one yourself: see [anonchat-mailbox-peer](<https://github.com/xmranonp/anonchat-mailbox-peer>).
 - Encrypted identity backup and restore.
 - Ten languages, dark and light themes, notifications that show only the name by default.
 
 **Network view**
-- Live Circuits panel and relay map, exit-country choice for SOCKS5 traffic, manual circuit rotation.
+- Live Circuits panel and relay map, exit-country choice and per-site routing rules for SOCKS5 traffic, manual circuit rotation.
 
 ---
 
@@ -49,7 +50,7 @@ AnonChat is an Electron app that wraps a local Node.js backend and a sandboxed w
 | Storage | AES-256-GCM data key kept by the OS vault (with PIN) or under a passphrase |
 | Backend | Express / Node.js: `server.js` (public port for your address, loopback port for the window) |
 | UI | Vanilla JavaScript in a sandboxed renderer (`contextIsolation`, `sandbox`, no `nodeIntegration`) |
-| Shell | Electron 45.3, Node 24 |
+| Shell | Electron 45.7, Node 24 |
 
 ## Download
 
@@ -78,7 +79,7 @@ The [Official Guide](<https://xmranonp.github.io/anonchat-website/assets/AnonCha
 - [x] Encryption on disk, backups, simple offline delivery, notifications, 10 languages
 - [x] Linux packages (`.deb`, `.pacman`, `.rpm`) and a Windows installer
 - [ ] macOS build (planned)
-- [ ] Mailbox Swarms (offline delivery)
+- [x] Mailbox Swarms (offline delivery)
 - [ ] Move to a new device and add a contact by QR code
 - [ ] Android app (native Kotlin)
 
